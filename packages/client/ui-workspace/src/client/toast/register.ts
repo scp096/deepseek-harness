@@ -66,6 +66,18 @@ export function registerToasts(
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'shortcutForkFailed'>>)
     yield ctx.slots.register({
+      name: 'workspace.toast', key: 'summaryForkUnavailable', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'summaryForkUnavailable'> => ({
+        display: (_notice, t) => ({ text: t('toast.summaryForkUnavailable'), tone: 'plain' }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'summaryForkUnavailable'>>)
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'summaryForkFailed', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'summaryForkFailed'> => ({
+        display: (_notice, t) => ({ text: t('toast.summaryForkFailed'), tone: 'warning' }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'summaryForkFailed'>>)
+    yield ctx.slots.register({
       name: 'workspace.toast', key: 'createFailed', locale: 'workspace',
       inject: (): ToastDisplayInjected<'createFailed'> => ({
         display: (notice, t) => ({ text: t('toast.createFailed', { message: notice.message }), tone: 'warning', holdMs: 6000 }),

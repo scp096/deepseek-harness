@@ -346,7 +346,7 @@ async function measureFork(root: string, ranks: readonly number[]): Promise<Fork
     for (const rank of ranks) {
       const forkStarted = performance.now()
       const forkCpuStarted = cpuMs()
-      const { sessionId } = await controller.fork({ sessionId: corpusSessionId(rank) })
+      const { sessionId } = await controller.fork({ sessionId: corpusSessionId(rank) }, new AbortController().signal)
       const forkMs = performance.now() - forkStarted
       const forkCpuMs = cpuMs() - forkCpuStarted
       const child = ctx.sessions.get(sessionId)

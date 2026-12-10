@@ -377,7 +377,10 @@ export async function createSessionTestRemote(
     selectModel: request => remoteResult(() => direct.selectModel(request)),
     modelCatalog: () => remoteResult(() => direct.modelCatalog()),
     rename: request => remoteResult(() => direct.rename(request)),
-    fork: request => remoteResult(() => direct.fork(request)),
+    fork: (request, signal = new AbortController().signal) => remoteResult(
+      () => direct.fork(request, signal),
+      signal,
+    ),
     prompt: (request, signal = new AbortController().signal) => remoteResult(
       () => direct.prompt(request, signal),
       signal,

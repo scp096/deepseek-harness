@@ -46,6 +46,7 @@ it('preserves built-in order, groups, icons, command identities, and captured ac
     ['session.pin/pin', 'Pin session', true, undefined, undefined, undefined],
     ['session.rename/rename', 'Rename', true, 'session.rename', undefined, undefined],
     ['session.fork/fork', 'Fork session', true, 'session.fork', undefined, undefined],
+    ['session.fork-summary/fork-summary', 'Compact and continue in a new chat', true, undefined, undefined, undefined],
     ['session.tags/tags', 'Edit tags…', true, undefined, undefined, undefined],
     ['session.id/copy', 'Copy Session ID', true, undefined, true, undefined],
     ['session.archive/archive', 'Archive session', true, 'session.archive', true, true],
@@ -55,6 +56,7 @@ it('preserves built-in order, groups, icons, command identities, and captured ac
   expect(b.actions.pinSession).toHaveBeenCalledWith('background')
   expect(b.actions.requestSessionRename).toHaveBeenCalledWith('background', 'Background')
   expect(b.actions.forkSession).toHaveBeenCalledWith('background')
+  expect(b.actions.forkSession).toHaveBeenCalledWith('background', 'summary')
   expect(b.actions.requestSessionTags).toHaveBeenCalledWith('background', 'Background')
   expect(b.actions.copySessionId).toHaveBeenCalledWith('background')
   expect(b.actions.archiveSession).toHaveBeenCalledWith('background')

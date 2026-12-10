@@ -18,6 +18,8 @@ import {
   ReasoningEffortId, createUserMessage, freezeMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-compaction'
+import type {} from '@deepseek-ai/dsh-commands'
 import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
 import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
@@ -35,6 +37,7 @@ import {
   hasApiSessionSubagentOwner,
   type ApiSessionCreated,
 } from './agent.ts'
+import { buildHandoffSeed } from './handoff.ts'
 import type {
   SessionAttachmentRequest,
   SessionAttachmentValue,
@@ -82,6 +85,19 @@ function latestCompletedPrefixBoundary(events: readonly SessionEvent[]): Session
     boundary = next.seq
   }
   return boundary
+}
+
+/**
+ * Read the committed compaction summary event one `/compact` execution named.
+ * @param session - Session that recorded the command result.
+ * @param seq - summary event sequence reported by `command/done.sourceEventSeq`.
+ * @returns the summary event, or undefined when the seq holds another record.
+ */
+function compactionSummaryAt(session: Session, seq: SessionSeq): SessionEvent<'compaction/summary'> | undefined {
+  const offset = SessionLogOffset(Number(seq))
+  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+  const [event] = session.snapshotEvents(offset, SessionLogOffset(Number(seq) + 1))
+  return event?.type === 'compaction/summary' ? event : undefined
 }
 
 /** Implements Session business commands delegated by the Session Controller Remote service. */
@@ -224,10 +240,14 @@ export class SessionCommandController {
    * Create a new ordinary Session from an exact event prefix. An explicit
    * `atSeq` is the inclusive cut; an omitted value selects the latest
    * completed-turn prefix. An open cut receives synthetic fork closers.
-   * @param request - source Session and optional exact event boundary.
+   * `summary: true` instead compacts the source and seeds the child with only
+   * that checkpoint.
+   * @param request - source Session, optional exact event boundary, and seed mode.
+   * @param signal - caller lifetime forwarded to summary-mode compaction and creation.
    * @returns the new Session identity.
    */
-  async fork(request: SessionForkRequest): Promise<SessionForkValue> {
+  async fork(request: SessionForkRequest, signal?: AbortSignal): Promise<SessionForkValue> {
+    if (request.summary === true) return this.summaryFork(request, signal)
     let atSeq: ReturnType<typeof SessionSeq> | undefined
     try {
       atSeq = request.atSeq === undefined ? undefined : SessionSeq(request.atSeq)
@@ -309,6 +329,136 @@ export class SessionCommandController {
       }
     }
     return { sessionId: childId }
+  }
+
+  /**
+   * Compact one idle source Session and create an independent Session whose
+   * stored history is only that checkpoint. The source keeps its own history
+   * under the compaction replacement, so the operation is additive for the
+   * caller: the source Session remains usable.
+   * @param request - source Session; summary mode accepts no `atSeq`.
+   * @param signal - caller lifetime forwarded to compaction and creation.
+   * @returns the new Session identity.
+   */
+  private async summaryFork(request: SessionForkRequest, signal?: AbortSignal): Promise<SessionForkValue> {
+    if (request.atSeq !== undefined) {
+      throw new RemoteError('gateway/bad-request', 'summary fork does not accept atSeq', {})
+    }
+    const agent = await this.resolveAgent(request.sessionId)
+    // `/compact` belongs to the Agent's preset, which owns the compaction
+    // service in an isolated scope; this Host context cannot reach that
+    // service directly. Dispatching the same command the reader can run keeps
+    // one compaction implementation and one durable transaction per summary.
+    const compacted = await this.runCompactCommand(agent, signal)
+    const summaryEvent = compactionSummaryAt(agent.session, compacted)
+    if (summaryEvent === undefined) {
+      throw new RemoteError(
+        'session/summary-fork-failed',
+        'the /compact command recorded no summary for this Session',
+        { sessionId: request.sessionId, reason: 'summary' },
+      )
+    }
+    const cwd = agent.session.header.cwd ?? this.defaultCwd
+    const composition = await this.agents.composeAgent(this.agents.presetForSession(agent.session))
+    const childId = brandString<SessionId>(`session-${randomUUID()}`)
+    const { provider, model } = this.ctx.agentDefaultModel.currentSelection()
+    try {
+      await this.ctx.agents.create({
+        sessionId: childId,
+        seed: buildHandoffSeed({
+          summary: summaryEvent.data.summary,
+          source: {
+            kind: 'session-handoff',
+            sourceSessionId: agent.session.id,
+            compactionId: summaryEvent.data.compactionId,
+          },
+          time: Date.now(),
+        }),
+        meta: {
+          cwd,
+          ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
+        },
+        agentOptions: { provider, model },
+        setup: composition.setup,
+        ...(signal === undefined ? {} : { signal }),
+      })
+    } catch (error: unknown) {
+      signal?.throwIfAborted()
+      throw new RemoteError(
+        'gateway/internal',
+        `the source Session was compacted, but the new Session could not be created: ${String(error)}`,
+        {},
+      )
+    }
+    const workspace = await this.forkWorkspace(agent.session.header)
+    if (workspace !== undefined) {
+      try {
+        await workspace.attachSession(childId)
+      } catch (error: unknown) {
+        throw new RemoteError(
+          'session/workspace-attach-failed',
+          `session "${childId}" was created but could not attach to workspace "${workspace.id}": ${String(error)}`,
+          { sessionId: childId, workspaceId: workspace.id },
+        )
+      }
+    }
+    return { sessionId: childId }
+  }
+
+  /**
+   * Run the preset-owned `/compact` command for one idle Agent and return the
+   * committed summary event seq.
+   * @param agent - Agent whose preset owns the compaction service.
+   * @param signal - caller lifetime forwarded to the command handler.
+   * @returns the summary event sequence recorded by the successful command.
+   * @throws RemoteError when no command is composed, the command refuses, or it reports nothing to compact.
+   */
+  private async runCompactCommand(agent: Agent, signal?: AbortSignal): Promise<SessionSeq> {
+    const commands = this.ctx.get('commands')
+    if (commands === undefined) {
+      throw new RemoteError(
+        'session/summary-fork-unavailable',
+        'this deployment mounts no command service, so the Session cannot be condensed',
+        { sessionId: agent.session.id, reason: 'no-compaction-service' },
+      )
+    }
+    let execution
+    try {
+      execution = await commands.execute(agent, '/compact', [], signal ?? new AbortController().signal)
+    } catch (error: unknown) {
+      if (signal?.aborted === true) throw new RemoteError('gateway/cancelled', 'summary fork was aborted', {})
+      throw new RemoteError(
+        'session/summary-fork-failed',
+        error instanceof Error ? error.message : String(error),
+        { sessionId: agent.session.id, reason: 'compaction' },
+      )
+    }
+    if (execution === undefined) {
+      throw new RemoteError(
+        'session/summary-fork-unavailable',
+        'this deployment composes no /compact command',
+        { sessionId: agent.session.id, reason: 'no-compaction-service' },
+      )
+    }
+    if (execution.result.kind === 'error') {
+      const text = execution.result.text ?? 'compaction failed'
+      if (text === 'Compaction cancelled.') {
+        throw new RemoteError('gateway/cancelled', 'summary fork was aborted', {})
+      }
+      throw new RemoteError(
+        'session/summary-fork-failed',
+        text,
+        { sessionId: agent.session.id, reason: 'compaction' },
+      )
+    }
+    if (execution.result.sourceEventSeq === undefined) {
+      throw new RemoteError(
+        'session/summary-fork-unavailable',
+        'the Session has no compactable history yet',
+        { sessionId: agent.session.id, reason: 'no-compactable-history' },
+      )
+    }
+    return execution.result.sourceEventSeq
   }
 
   /**

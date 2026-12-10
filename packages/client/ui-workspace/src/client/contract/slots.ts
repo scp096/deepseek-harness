@@ -358,6 +358,8 @@ export type RowToast =
   | { kind: 'defaultWorkspaceFailed' }
   | { kind: 'forkRequiresOpen'; sessionId: SessionId }
   | { kind: 'shortcutForkFailed'; reason: 'unavailable' | 'failed' }
+  | { kind: 'summaryForkUnavailable' }
+  | { kind: 'summaryForkFailed' }
   /**
    * An explicit New Session request that failed. `message` is untranslated:
    * a Host refusal as `code: message` — the stable code stays in the copy so
@@ -444,8 +446,13 @@ export interface SessionArchiveConfirmInjected {
 
 /** Fork action share. */
 export interface ForkSessionInjected {
-  /** Fork a Session at its last completed turn; the child arrives through the Host list. */
-  forkSession: (sessionId: SessionId) => void
+  /**
+   * Fork a Session at its last completed turn; the child arrives through the Host list.
+   * @param sessionId - source Session.
+   * @param mode - `exact` copies the completed prefix; `summary` compacts the
+   *   source and opens a child whose only history is that checkpoint.
+   */
+  forkSession: (sessionId: SessionId, mode?: 'exact' | 'summary') => void
 }
 
 /** Rename action share: the row only raises the request; the dialog entry answers it. */

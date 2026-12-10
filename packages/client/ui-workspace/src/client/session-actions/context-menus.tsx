@@ -53,6 +53,10 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
     id: 'fork', label: t('menu.fork'), icon: { key: 'workspace.fork' }, commandId: 'session.fork' as ShortcutCommandId,
     run: () => { actions.forkSession(target.sessionId) },
   }] : [])
+  register('fork-summary', 310, ['session/fork'], target => allowed(target, 'session/fork') ? [{
+    id: 'fork-summary', label: t('menu.forkSummary'), icon: { key: 'workspace.forkSummary' },
+    run: () => { actions.forkSession(target.sessionId, 'summary') },
+  }] : [])
   register('tags', 350, ['workspace/setSessionTags'], (target) => {
     if (!allowed(target, 'workspace/setSessionTags')) return []
     return [{

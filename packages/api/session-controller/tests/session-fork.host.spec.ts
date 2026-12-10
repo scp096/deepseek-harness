@@ -1,15 +1,21 @@
 /** Session Controller fork boundaries, lineage, and inherited model routing. */
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
+import CommandRuntime from '@deepseek-ai/dsh-commands'
+import * as CommandCompact from '@deepseek-ai/dsh-command-compact'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { ToolCallId, createMessage, createUserMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import SessionStore, { TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { SessionPersistenceRevision, type SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -282,6 +288,139 @@ describe('sessions.fork', () => {
       expect(requestText).toContain('continue from checkpoint')
       expect(requestText).not.toContain(originalPrompt)
       expect(requestText).not.toContain('queued after compaction')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('compacts the source and seeds a summary child with only the checkpoint', async () => {
+    const ctx = new Context()
+    const root = await mkdtemp(join(tmpdir(), 'dsh-summary-fork-'))
+    try {
+      await mountAgentLoopTestDependencies(ctx)
+      await ctx.plugin(JsonlSessionPersistence, { root })
+      const harness = await mountAgentLoopTestHarness(ctx)
+      await ctx.plugin(TokenMeter)
+      new BasicCompactionEngine(ctx, { auto: false })
+      await ctx.plugin(CommandRuntime)
+      await ctx.plugin(CommandCompact)
+      const adapter = new MockAdapter([
+        textResponse('reply'), textResponse('checkpoint'), textResponse('continued'),
+      ])
+      ctx.llm.registerAdapter(['mock'], adapter)
+      ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+      const source = await harness.create(sid('summary-source'), { provider: 'mock', model: 'mock' })
+      const originalPrompt = 'older conversation history '.repeat(60)
+      source.followup(message(originalPrompt))
+      await source.whenIdle()
+
+      const response = await (await createSessionTestRemote(ctx, {
+        defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: '/tmp',
+      })).fork({ sessionId: source.id, summary: true })
+
+      if (!response.ok) throw response.error
+      expect(source.session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(true)
+      const child = ctx.agents.get(response.value.sessionId)!
+      expect(child.session.snapshotEvents().map(event => event.type)).toEqual([
+        'turn/start', 'step/start', 'system/message', 'user/message', 'step/end', 'turn/end', 'session/end-seed',
+      ])
+      expect(child.session.snapshotEvents().find(event => event.type === 'user/message')).toMatchObject({
+        data: { source: { kind: 'session-handoff', sourceSessionId: source.id } },
+      })
+      const childText = JSON.stringify(child.session.deriveMessages())
+      expect(childText).toContain('checkpoint')
+      expect(childText).not.toContain(originalPrompt)
+
+      child.followup(message('continue from the summary'))
+      await child.whenIdle()
+      const requestText = JSON.stringify(adapter.requests.at(-1)?.messages)
+      expect(requestText).toContain('checkpoint')
+      expect(requestText).toContain('continue from the summary')
+      expect(requestText).not.toContain(originalPrompt)
+
+      await ctx.sessions.flush(child.session)
+      const handle = await ctx.sessionPersistence.open(child.session.id, 'read')
+      try {
+        const stored = await handle.read()
+        expect(stored.events.filter(event => event.type === 'user/message')).toHaveLength(2)
+        expect(stored.events.find(event => event.type === 'user/message')?.data).toMatchObject({
+          source: { kind: 'session-handoff' },
+        })
+      } finally {
+        await handle.close()
+      }
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('dispatches /compact into the Agent-owned compaction scope', async () => {
+    const ctx = new Context()
+    try {
+      await mountAgentLoopTestDependencies(ctx)
+      await mountAgentLoopTestHarness(ctx)
+      await ctx.plugin(TokenMeter)
+      await ctx.plugin(CommandRuntime)
+      const adapter = new MockAdapter([
+        textResponse('reply'), textResponse('scoped checkpoint'), textResponse('continued'),
+      ])
+      ctx.llm.registerAdapter(['mock'], adapter)
+      ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+      // The shipped preset owns compaction in an isolated Agent scope; the Host
+      // root has no compaction service, so dispatching /compact is the only
+      // path that reaches it.
+      const sourceId = sid('scoped-summary-source')
+      const created = await ctx.agents.create({
+        sessionId: sourceId,
+        meta: { cwd: '/proj' },
+        agentOptions: { provider: 'mock', model: 'mock' },
+        setup: async (agentCtx) => {
+          const scope = agentCtx.isolate('compaction')
+          await scope.plugin(BasicCompactionEngine, { auto: false })
+          await scope.plugin(CommandCompact)
+        },
+      })
+      created.agent.followup(message('older conversation history '.repeat(60)))
+      await created.agent.whenIdle()
+      expect(ctx.get('compaction')).toBeUndefined()
+
+      const response = await (await createSessionTestRemote(ctx, {
+        defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: '/tmp',
+      })).fork({ sessionId: sourceId, summary: true })
+
+      if (!response.ok) throw response.error
+      const child = ctx.agents.get(response.value.sessionId)!
+      expect(JSON.stringify(child.session.deriveMessages())).toContain('scoped checkpoint')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('refuses a summary fork when the Session has nothing to compact', async () => {
+    const ctx = new Context()
+    try {
+      await mountAgentLoopTestDependencies(ctx)
+      const harness = await mountAgentLoopTestHarness(ctx)
+      await ctx.plugin(TokenMeter)
+      new BasicCompactionEngine(ctx, { auto: false })
+      await ctx.plugin(CommandRuntime)
+      await ctx.plugin(CommandCompact)
+      ctx.llm.registerAdapter(['mock'], new MockAdapter([]))
+      ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+      const source = await harness.create(sid('empty-summary-source'), { provider: 'mock', model: 'mock' })
+
+      const response = await (await createSessionTestRemote(ctx, {
+        defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: '/tmp',
+      })).fork({ sessionId: source.id, summary: true })
+
+      expect(response).toMatchObject({
+        ok: false,
+        error: {
+          code: 'session/summary-fork-unavailable',
+          details: { sessionId: source.id, reason: 'no-compactable-history' },
+        },
+      })
     } finally {
       await ctx.fiber.dispose()
     }
