@@ -142,13 +142,17 @@ export interface ISessions {
   /**
    * Fork a session from an exact inclusive prefix of the source; on
    * resolution the child is catalogued and can be explicitly retained.
+   * With `summary: true` the source is compacted first and the child starts
+   * from only that checkpoint instead of carrying the prefix.
    * @param opts - source session id, the optional exact inclusive boundary
    *   seq (a real event seq the caller already knows; a cut inside an open
    *   turn is balanced Host-side with synthetic closers, and omission selects
-   *   the latest completed-turn prefix), and whether to increment an
-   *   inherited durable title, skipping numbers Host-listed titles already use,
-   *   before resolving. `onCreated` observes the catalogued child before that optional rename,
+   *   the latest completed-turn prefix), whether to increment an inherited
+   *   durable title, skipping numbers Host-listed titles already use, and
+   *   whether to seed the child from a fresh compaction checkpoint.
+   *   `onCreated` observes the catalogued child before that optional rename,
    *   including a child published before Workspace attachment failed.
+   *   `signal` cancels summary-mode compaction and creation.
    * @returns the child session id.
    * @throws when the fork fails, or when a requested child-title rename fails after creation.
    */
@@ -161,6 +165,10 @@ export interface ISessions {
     allowMigration?: boolean
     /** `side` records the child as a side conversation; omission creates an ordinary Session. */
     origin?: 'side'
+    /** True compacts the source first and seeds the child with only that checkpoint. */
+    summary?: boolean
+    /** Cancellation for summary-mode compaction and creation. */
+    signal?: AbortSignal
   }): Promise<SessionId>
   /**
    * Borrow an already-retained Agent-scoped Context without extending its lifetime.

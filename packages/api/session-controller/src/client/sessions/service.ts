@@ -474,7 +474,8 @@ export class ClientSessions implements ISessions {
    *   turn is balanced Host-side with synthetic closers, and omission selects
    *   the latest completed-turn prefix), and whether to increment an
    *   inherited durable title, skipping numbers Host-listed titles already use,
-   *   before resolving, plus permission to start source migration and the child origin.
+   *   before resolving, plus permission to start source migration, the child
+   *   origin, summary seeding, and cancellation.
    *   `onCreated` also observes a child published before Workspace attachment failed.
    * @returns the child session id.
    * @throws {SessionForkError} with the source id.
@@ -487,6 +488,8 @@ export class ClientSessions implements ISessions {
     onCreated?: (childId: SessionId) => void
     allowMigration?: boolean
     origin?: 'side'
+    summary?: boolean
+    signal?: AbortSignal
   }): Promise<SessionId> {
     const sourceTitle = opts.increaseTitle
       ? this.list.getSnapshot().byId[opts.sessionId]?.title
@@ -496,6 +499,8 @@ export class ClientSessions implements ISessions {
       ...(opts.atSeq === undefined ? {} : { atSeq: SessionSeq(opts.atSeq) }),
       ...(opts.allowMigration === undefined ? {} : { allowMigration: opts.allowMigration }),
       ...(opts.origin === undefined ? {} : { origin: opts.origin }),
+      ...(opts.summary === undefined ? {} : { summary: opts.summary }),
+      ...(opts.signal === undefined ? {} : { signal: opts.signal }),
     })
     if (!result.ok) {
       // A Workspace attachment failure still published the child, so the caller can open it.

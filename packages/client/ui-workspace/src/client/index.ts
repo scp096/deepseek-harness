@@ -1,4 +1,4 @@
-import { IconEditOutlineRegular, IconTrashOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconUnarchiveOutlineRegular, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular, IconMailReadOutlineRegular, IconMailUnreadOutlineRegular, IconChecklistOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconEditOutlineRegular, IconTrashOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconUnarchiveOutlineRegular, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCompactOutlineRegular, IconCopyOutlineRegular, IconChecklistOutlineRegular, IconMailReadOutlineRegular, IconMailUnreadOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SessionMenu } from './session-actions/SessionMenu.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
@@ -294,14 +294,26 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     },
   })
   const forkInjected = (): ForkSessionInjected => ({
-    forkSession: (sessionId) => {
+    forkSession: (sessionId, mode = 'exact') => {
+      const summary = mode === 'summary'
       uiWorkspace.forkSession(sessionId, (childId) => {
         ctx.get('productAnalytics')?.track('branch_session_click', { session_id: childId, parent_session_id: sessionId, click_position: 'sidebar' })
-      }, { allowMigration: false }).catch((error: unknown) => {
-        if (error instanceof Error && error.name === 'SessionForkError'
-          && (error as SessionForkError).rpcError.code === 'session/migration-required') {
-          notify({ kind: 'forkRequiresOpen', sessionId })
+        // A summary child starts with the checkpoint row; open it so the new
+        // conversation is the reader's next context instead of a list row.
+        if (summary) uiWorkspace.openSession(childId)
+      }, { allowMigration: false, ...(summary ? { summary: true } : {}) }).catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'SessionForkError') {
+          const code = (error as SessionForkError).rpcError.code
+          if (code === 'session/migration-required') {
+            notify({ kind: 'forkRequiresOpen', sessionId })
+            return
+          }
+          if (summary) {
+            notify({ kind: code === 'session/summary-fork-unavailable' ? 'summaryForkUnavailable' : 'summaryForkFailed' })
+            return
+          }
         }
+        if (summary) notify({ kind: 'summaryForkFailed' })
       })
     },
   })
@@ -361,7 +373,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       'workspace.rename': IconEditOutlineRegular, 'workspace.delete': IconTrashOutlineRegular,
       'workspace.pin': IconPinOutlineRegular, 'workspace.unpin': IconPinFillRegular,
       'workspace.archive': IconArchiveOutlineRegular, 'workspace.unarchive': IconUnarchiveOutlineRegular,
-      'workspace.fork': IconBranchOutlineRegular, 'workspace.copy': IconCopyOutlineRegular,
+      'workspace.fork': IconBranchOutlineRegular, 'workspace.forkSummary': IconCompactOutlineRegular,
+      'workspace.copy': IconCopyOutlineRegular,
       'workspace.markRead': IconMailReadOutlineRegular, 'workspace.markUnread': IconMailUnreadOutlineRegular,
       'workspace.tags': IconChecklistOutlineRegular,
     })) yield ctx.slots.register({ name: 'contextMenu.icon', key }, Icon)

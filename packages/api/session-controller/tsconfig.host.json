@@ -14,6 +14,7 @@
     "src/assistant-stream.ts",
     "src/catalog.ts",
     "src/commands.ts",
+    "src/handoff.ts",
     "src/control.ts",
     "src/history.ts",
     "src/history/controller.ts",

@@ -64,13 +64,14 @@ export interface UiWorkspace {
    * Fork a Session without changing the current selection.
    * @param sessionId - source Session.
    * @param onCreated - observer before the optional child-title update.
-   * @param options - optional migration permission (omission keeps the Host default) and inclusive event cut.
+   * @param options - optional permission to start source migration, inclusive
+   *   event cut, summary seeding, and cancellation; omission preserves the Host default.
    * @returns the child SessionId after creation and inherited-title increment.
    */
   forkSession(
     sessionId: SessionId,
     onCreated?: (childId: SessionId) => void,
-    options?: Pick<Parameters<ISessions['fork']>[0], 'allowMigration' | 'atSeq'>,
+    options?: Pick<Parameters<ISessions['fork']>[0], 'allowMigration' | 'atSeq' | 'summary' | 'signal'>,
   ): Promise<SessionId>
   /**
    * Resolve the Session for a new conversation in a Workspace: navigation names the first reusable
@@ -340,7 +341,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   async forkSession(
     sessionId: SessionId,
     onCreated?: (childId: SessionId) => void,
-    options?: Pick<Parameters<ISessions['fork']>[0], 'allowMigration' | 'atSeq'>,
+    options?: Pick<Parameters<ISessions['fork']>[0], 'allowMigration' | 'atSeq' | 'summary' | 'signal'>,
   ): Promise<SessionId> {
     return this.sessions.fork({
       sessionId,
@@ -351,6 +352,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       },
       ...options?.allowMigration === undefined ? {} : { allowMigration: options.allowMigration },
       ...options?.atSeq === undefined ? {} : { atSeq: options.atSeq },
+      ...options?.summary === undefined ? {} : { summary: options.summary },
+      ...options?.signal === undefined ? {} : { signal: options.signal },
     })
   }
 

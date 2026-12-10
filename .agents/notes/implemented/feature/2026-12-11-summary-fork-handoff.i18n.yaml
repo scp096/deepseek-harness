@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-11-summary-fork-handoff.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-11-summary-fork-handoff.md
+/agent-note-compact-and-continue-fork:
+  en: 3df29692d7bd4abc
+  zh: 2d4a86ce31bcc02e
+/agent-note-compact-and-continue-fork/problem:
+  en: 1fd6d925a2795092
+  zh: edad83e78a8aaa19
+/agent-note-compact-and-continue-fork/decision:
+  en: cc9a4bc6181708cc
+  zh: 160f47851b92f627
+/agent-note-compact-and-continue-fork/alternatives-considered:
+  en: db07483a012a9891
+  zh: b7e6d9d307e2e9c3
+/agent-note-compact-and-continue-fork/consequences:
+  en: bffed4c88abd6462
+  zh: 4c2e1579707a62b2

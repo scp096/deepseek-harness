@@ -149,6 +149,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/steer-unavailable': { readonly itemId: MessageId }
     'session/title-invalid': { readonly sessionId: SessionId }
     'session/fork-unavailable': { readonly sessionId: SessionId }
+    'session/summary-fork-unavailable': {
+      readonly sessionId: SessionId
+      readonly reason: 'no-compaction-service' | 'no-compactable-history'
+    }
+    'session/summary-fork-failed': { readonly sessionId: SessionId; readonly reason: string }
     'session/migration-required': { readonly sessionId: SessionId }
     'subagent/not-found': {
       readonly parentSessionId: SessionId
@@ -258,6 +263,12 @@ export interface SessionForkRequest {
   readonly allowMigration?: boolean
   /** Durable classification of the child; omission creates an ordinary Session. */
   readonly origin?: 'side'
+  /**
+   * True compacts the source Session first and seeds the child with only that
+   * checkpoint, instead of copying an event prefix. Mutually exclusive with
+   * `atSeq`; the source must be idle.
+   */
+  readonly summary?: boolean
 }
 
 /** Identity of a newly forked Session. */
