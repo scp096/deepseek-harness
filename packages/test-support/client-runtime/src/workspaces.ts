@@ -207,4 +207,23 @@ export class TestWorkspaces implements IWorkspaces {
       draft.pinnedSessionIds = draft.pinnedSessionIds.filter(id => id !== sessionId)
     })
   }
+
+  /**
+   * Replace a session's tags (recorded). The default mirrors the production
+   * face's observable effect: the assignment appears, updates, or clears.
+   * @param sessionId - session whose tags change.
+   * @param tags - complete requested tag list.
+   */
+  async setSessionTags(sessionId: SessionId, tags: readonly string[]): Promise<void> {
+    this.calls.push({ method: 'setSessionTags', args: [sessionId, tags] })
+    const stub = this.stubs.get('setSessionTags')
+    if (stub !== undefined) {
+      await (stub(sessionId, tags) as Promise<void>)
+      return
+    }
+    await this.update((draft) => {
+      const remaining = draft.sessionTags.filter(entry => entry.sessionId !== sessionId)
+      draft.sessionTags = tags.length === 0 ? remaining : [...remaining, { sessionId, tags: [...tags] }]
+    })
+  }
 }

@@ -26,12 +26,14 @@ import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts
 import type {
   RowToast, RowToastState, SessionArchiveConfirmInjected, SessionArchiveConfirmRequest,
   SessionRenameDialogInjected, SessionRenameTarget,
+  SessionTagDialogInjected, SessionTagRequest,
 } from '../src/client/contract/slots.ts'
 import {
   ArchiveSessionRowButton, SessionArchiveConfirmDialog,
 } from '../src/client/session-actions/ArchiveSession.tsx'
 import { PinSessionRowButton } from '../src/client/session-actions/PinSession.tsx'
 import { SessionRenameDialog } from '../src/client/session-actions/RenameSession.tsx'
+import { SessionTagDialog } from '../src/client/session-actions/SessionTags.tsx'
 import { RowActionToast } from '../src/client/session-actions/RowActionToast.tsx'
 import { createWorkspaceViewStore } from '../src/client/stores.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -66,7 +68,7 @@ const workspaces: WorkspaceSnapshot = {
     workspaceId: 'alpha' as WorkspaceId, path: '/projects/alpha', title: 'alpha', sessionIds: [one.id],
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   }],
-  archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+  archivedSessionIds: [], pinnedSessionIds: [], sessionTags: [], state: 'idle', phase: 'ready', error: null,
 }
 const noStatus: SessionStatusSnapshot = new Map()
 // Every fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
@@ -702,5 +704,134 @@ describe('RowActionToast', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('SessionTagDialog', () => {
+  /** The dialog over a test-owned request source; settling clears the request the way apply does. */
+  function tagDialog(setSessionTags: SessionTagDialogInjected['setSessionTags']) {
+    const request = createSnapshotStore<SessionTagRequest | null>(null)
+    const settleTagEditor = vi.fn(() => { request.set(null) })
+    render(
+      <SessionTagDialog
+        {...overlay}
+        useTagEditorRequest={bindSnapshotSelector(request)}
+        settleTagEditor={settleTagEditor}
+        setSessionTags={setSessionTags}
+      />,
+    )
+    const ask = (overrides: Partial<SessionTagRequest> = {}): void => {
+      act(() => {
+        request.set({
+          sessionId: sid('one'),
+          displayTitle: 'Session title',
+          tags: ['bug'],
+          knownTags: ['bug', 'urgent'],
+          ...overrides,
+        })
+      })
+    }
+    return { settleTagEditor, ask }
+  }
+
+  it('renders nothing until an edit is requested', () => {
+    tagDialog(vi.fn(async () => {}))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.body.textContent).toBe('')
+  })
+
+  it('seeds the draft from the request and saves the complete tag list', async () => {
+    const setSessionTags = vi.fn(async () => {})
+    const { settleTagEditor, ask } = tagDialog(setSessionTags)
+    ask()
+    expect(screen.getByRole('dialog', { name: '编辑标签' })).toBeTruthy()
+    expect(screen.getByText('为“Session title”添加标签，之后可按标签筛选会话。')).toBeTruthy()
+    expect(screen.getByText('bug')).toBeTruthy()
+    // Existing tags already assigned are not offered again.
+    expect(screen.queryByRole('button', { name: 'urgent' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'urgent' }))
+
+    const input = screen.getByLabelText<HTMLInputElement>('添加标签')
+    fireEvent.change(input, { target: { value: 'later,' } })
+    expect(screen.getByText('later')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(setSessionTags).toHaveBeenCalledWith(sid('one'), ['bug', 'urgent', 'later'])
+    await act(async () => {})
+    expect(settleTagEditor).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('removes a chip, ignores duplicates, and confirms typed input with Enter', () => {
+    const setSessionTags = vi.fn(async () => {})
+    const { ask } = tagDialog(setSessionTags)
+    ask()
+    const input = screen.getByLabelText<HTMLInputElement>('添加标签')
+
+    // A duplicate typed tag leaves the draft unchanged.
+    fireEvent.change(input, { target: { value: 'bug' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input.value).toBe('')
+
+    fireEvent.change(input, { target: { value: '  urgent  ' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByRole('button', { name: '移除标签“urgent”' })).toBeTruthy()
+
+    // Enter during an IME composition never commits.
+    fireEvent.change(input, { target: { value: 'composing' } })
+    fireEvent.compositionStart(input)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.queryByRole('button', { name: '移除标签“composing”' })).toBeNull()
+    fireEvent.compositionEnd(input)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByRole('button', { name: '移除标签“composing”' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '移除标签“bug”' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(setSessionTags).toHaveBeenCalledWith(sid('one'), ['urgent', 'composing'])
+  })
+
+  it('reports an over-long tag and the per-Session limit', () => {
+    const { ask } = tagDialog(vi.fn(async () => {}))
+    ask({ tags: [], knownTags: [] })
+    const input = screen.getByLabelText<HTMLInputElement>('添加标签')
+    // maxLength stops the field, but a pasted separator can still deliver more.
+    fireEvent.change(input, { target: { value: `${'x'.repeat(33)},` } })
+    expect(screen.getByRole('alert').textContent).toBe('标签最多 32 个字符')
+
+    const many = Array.from({ length: 10 }, (_, index) => `tag-${index}`)
+    // A new request for another Session starts a fresh draft on the same mount.
+    ask({ sessionId: sid('two'), tags: many, knownTags: [] })
+    expect(screen.getByLabelText<HTMLInputElement>('添加标签').disabled).toBe(true)
+    expect(screen.getByText('10/10')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '移除标签“tag-0”' }))
+    expect(screen.getByLabelText<HTMLInputElement>('添加标签').disabled).toBe(false)
+  })
+
+  it('keeps the dialog open on a Host refusal and reports it in the reader language', async () => {
+    const pending = Promise.withResolvers<undefined>()
+    const setSessionTags = vi.fn(() => pending.promise)
+    const { settleTagEditor, ask } = tagDialog(setSessionTags)
+    ask()
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(screen.getByLabelText<HTMLInputElement>('添加标签').disabled).toBe(true)
+    // Closing is blocked while the Host call is pending.
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(settleTagEditor).not.toHaveBeenCalled()
+    await act(async () => { pending.reject(new Error('workspace session tags failed')) })
+    expect(screen.getByRole('alert').textContent).toBe('标签保存失败，请重试')
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.getByLabelText<HTMLInputElement>('添加标签').disabled).toBe(false)
+  })
+
+  it('cancels without writing and names an unnamed Session', () => {
+    const setSessionTags = vi.fn(async () => {})
+    const { settleTagEditor, ask } = tagDialog(setSessionTags)
+    ask({ displayTitle: '', tags: [], knownTags: [] })
+    expect(screen.getByText('为“未命名”添加标签，之后可按标签筛选会话。')).toBeTruthy()
+    expect(screen.getByText('还没有标签')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(setSessionTags).not.toHaveBeenCalled()
+    expect(settleTagEditor).toHaveBeenCalledOnce()
   })
 })

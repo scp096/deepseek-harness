@@ -15,6 +15,9 @@ import type {
   WorkspaceOrderValue,
   WorkspacePinSessionRequest,
   WorkspacePinValue,
+  WorkspaceSessionTag,
+  WorkspaceSetSessionTagsRequest,
+  WorkspaceTagsValue,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -35,6 +38,8 @@ export interface WorkspaceSnapshot {
   readonly archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']
   /** Complete registry-global pin set, most recently pinned first. */
   readonly pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']
+  /** Complete registry-global tag assignments, one entry per tagged Session. */
+  readonly sessionTags: WorkspaceTagsValue['sessionTags']
   readonly state: 'idle' | 'loading' | 'error'
   readonly phase: WorkspaceListPhase
   readonly error: RemoteFailure | null
@@ -54,6 +59,8 @@ export interface WorkspaceFollowSink {
   replaceArchived(sessionIds: WorkspaceArchiveValue['archivedSessionIds']): void
   /** Replace the complete pinned Session set. */
   replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void
+  /** Replace the complete Session tag assignment set. */
+  replaceTags(sessionTags: WorkspaceTagsValue['sessionTags']): void
 }
 
 /**
@@ -63,6 +70,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   private items: readonly WorkspaceView[] = []
   private archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds'] = []
   private pinnedSessionIds: WorkspacePinValue['pinnedSessionIds'] = []
+  private sessionTags: WorkspaceTagsValue['sessionTags'] = []
   private state: WorkspaceSnapshot['state'] = 'loading'
   private phase: WorkspaceListPhase = 'pending'
   private error: RemoteFailure | null = null
@@ -76,6 +84,8 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   private archiveRequestSeq = 0
   /** Latest pin-set request; a later request or a pushed set supersedes it. */
   private pinRequestSeq = 0
+  /** Latest tag-set request; a later request or a pushed set supersedes it. */
+  private tagRequestSeq = 0
   /** Host Workspace ids are never reused, so delayed data cannot resurrect a removed row. */
   private readonly removedIds = new Set<WorkspaceId>()
   private readonly listeners = new Set<() => void>()
@@ -258,6 +268,25 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   }
 
   /**
+   * Replace one Session's tags and install the returned complete tag set.
+   * A reply superseded by a later tag request or a pushed set installs nothing.
+   * @param sessionId - Session whose tags change.
+   * @param tags - complete requested tag list; an empty list clears the assignment.
+   * @returns generated Remote result.
+   */
+  async setSessionTags(
+    sessionId: WorkspaceSetSessionTagsRequest['sessionId'],
+    tags: WorkspaceSetSessionTagsRequest['tags'],
+  ): Promise<RemoteResult<WorkspaceTagsValue>> {
+    const requestSeq = ++this.tagRequestSeq
+    const result = await this.remote.setSessionTags({ sessionId, tags })
+    if (result.ok && requestSeq === this.tagRequestSeq) {
+      this.installTags(result.value.sessionTags)
+    }
+    return result
+  }
+
+  /**
    * Replace the projection from one complete stream-generation baseline.
    * @param baseline - complete Workspace and archive projection.
    */
@@ -265,9 +294,11 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.orderFrameGeneration++
     this.archiveRequestSeq++
     this.pinRequestSeq++
+    this.tagRequestSeq++
     this.installViews(baseline.items)
     this.installArchived(baseline.archivedSessionIds)
     this.installPinned(baseline.pinnedSessionIds)
+    this.installTags(baseline.sessionTags)
     this.state = 'idle'
     this.phase = 'ready'
     this.error = null
@@ -306,6 +337,15 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void {
     this.pinRequestSeq++
     this.installPinned(pinnedSessionIds)
+  }
+
+  /**
+   * Replace the Session tag assignment set from the current follow generation.
+   * @param sessionTags - complete Host-confirmed tag assignment set.
+   */
+  replaceTags(sessionTags: WorkspaceTagsValue['sessionTags']): void {
+    this.tagRequestSeq++
+    this.installTags(sessionTags)
   }
 
   /** Keep the last complete projection visible while a lost carrier reconnects. */
@@ -350,6 +390,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
       items: this.items,
       archivedSessionIds: this.archivedSessionIds,
       pinnedSessionIds: this.pinnedSessionIds,
+      sessionTags: this.sessionTags,
       state: this.state,
       phase: this.phase,
       error: this.error,
@@ -367,6 +408,19 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     if (pinnedSessionIds.length === this.pinnedSessionIds.length
       && pinnedSessionIds.every((id, index) => id === this.pinnedSessionIds[index])) return
     this.pinnedSessionIds = [...pinnedSessionIds]
+    this.invalidate()
+  }
+
+  private installTags(sessionTags: WorkspaceTagsValue['sessionTags']): void {
+    const unchanged = sessionTags.length === this.sessionTags.length
+      && sessionTags.every((entry, index) => {
+        const installed = this.sessionTags[index] as WorkspaceSessionTag
+        return entry.sessionId === installed.sessionId
+          && entry.tags.length === installed.tags.length
+          && entry.tags.every((tag, position) => tag === installed.tags[position])
+      })
+    if (unchanged) return
+    this.sessionTags = sessionTags.map(entry => ({ sessionId: entry.sessionId, tags: [...entry.tags] }))
     this.invalidate()
   }
 

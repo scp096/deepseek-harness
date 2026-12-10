@@ -25,6 +25,9 @@ import type {
   WorkspacePinSessionRequest,
   WorkspacePinValue,
   WorkspaceRenameRequest,
+  WorkspaceSessionTag,
+  WorkspaceSetSessionTagsRequest,
+  WorkspaceTagsValue,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -192,6 +195,17 @@ export class WorkspaceController extends TypertRemoteService {
   }
 
   /**
+   * Replace one Session's tags. The Host normalizes the set and bounds it;
+   * an empty list clears the assignment.
+   * @param request - Session identity and its complete requested tags.
+   * @returns the complete resulting tag assignment set.
+   */
+  @Remote('setSessionTags')
+  setSessionTags(request: WorkspaceSetSessionTagsRequest): Promise<WorkspaceTagsValue> {
+    return this.commands.setSessionTags(request)
+  }
+
+  /**
    * Stream a complete Workspace baseline followed by ordered increments. A
    * non-owner receives only the Workspaces and Sessions `allows()` admits.
    * When a delivered Workspace is no longer admitted at its next change or
@@ -208,6 +222,10 @@ export class WorkspaceController extends TypertRemoteService {
     const visible = (workspaceId: WorkspaceId): boolean => access.allows({ kind: 'workspace', id: workspaceId })
     const sessions = (sessionIds: readonly SessionId[]): SessionId[] =>
       sessionIds.filter(sessionId => access.allows({ kind: 'session', id: sessionId }))
+    const tags = (entries: readonly WorkspaceSessionTag[]): WorkspaceSessionTag[] =>
+      entries.flatMap(entry => access.allows({ kind: 'session', id: entry.sessionId })
+        ? [{ sessionId: entry.sessionId, tags: [...entry.tags] }]
+        : [])
     /** Workspaces this generation has delivered and not yet removed. */
     const delivered = new Set<WorkspaceId>()
     /** The admitted part of `value`; it becomes the delivered set. */
@@ -219,6 +237,7 @@ export class WorkspaceController extends TypertRemoteService {
         items: items.map(item => ({ ...item, sessionIds: sessions(item.sessionIds) })),
         archivedSessionIds: sessions(value.archivedSessionIds),
         pinnedSessionIds: sessions(value.pinnedSessionIds),
+        sessionTags: tags(value.sessionTags),
       }
     }
     for await (const frame of this.feed.follow(signal)) {
@@ -251,6 +270,9 @@ export class WorkspaceController extends TypertRemoteService {
           break
         case 'pinned':
           yield { type: 'pinned', pinnedSessionIds: sessions(frame.pinnedSessionIds) }
+          break
+        case 'tags':
+          yield { type: 'tags', sessionTags: tags(frame.sessionTags) }
           break
         /* v8 ignore next -- closed follow-frame union. */
         default:

@@ -4822,6 +4822,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the complete resulting pin set, most recently pinned first.',
       },
       {
+        signature: '@Remote(\'setSessionTags\') setSessionTags(request: WorkspaceSetSessionTagsRequest): Promise<WorkspaceTagsValue>',
+        description: 'Replace one Session\'s tags. The Host normalizes the set and bounds it; an empty list clears the assignment.',
+        parameters: [{ name: 'request', description: 'Session identity and its complete requested tags.' }],
+        returns: 'the complete resulting tag assignment set.',
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) async *follow(signal: AbortSignal): AsyncIterable<WorkspaceFollowFrame>',
         description: 'Stream a complete Workspace baseline followed by ordered increments. A non-owner receives only the Workspaces and Sessions `allows()` admits. When a delivered Workspace is no longer admitted at its next change or the next order change, the stream sends a `replace` frame with the complete filtered state instead of a `remove`, because a Client never resurrects a removed Workspace; a `remove` frame reports a deletion and reaches only a Client that received that Workspace.',
         parameters: [{ name: 'signal', description: 'generation cancellation.' }],
@@ -4938,6 +4944,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Unpin one session durably by dropping it from the registry-global pin set. Unpinning runs no session-existence check because removing an id cannot introduce an unknown one, so an entry whose session is gone still resolves. An id that is not pinned resolves without writing.',
         parameters: [{ name: 'sessionId', description: 'The session to unpin.' }],
         returns: 'resolution after durability.',
+      },
+      {
+        signature: 'async setSessionTags(sessionId: SessionId, tags: readonly string[]): Promise<void>',
+        description: 'Replace one Session\'s tag set durably. The request is normalized first (trimmed, exact duplicates dropped, bounded by `normalizeSessionTags`) and an empty result clears the assignment. A non-empty set requires the Session to exist (live or in session persistence); clearing one resolves without that check because removing an id cannot introduce an unknown one. A set equal to the current one resolves without writing.',
+        parameters: [{ name: 'sessionId', description: 'The Session whose tags change.' }, { name: 'tags', description: 'Requested tags in display order.' }],
+        returns: 'resolution after durability.',
+        throws: ['{WorkspaceInvalidTagError} when a tag breaks a tag bound.', '{WorkspaceUnknownSessionError} when a tagged Session does not exist.'],
       },
       {
         signature: 'async resolveByPath(path: string): Promise<Workspace | undefined>',
@@ -10702,7 +10715,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceBaseline',
-    declaration: 'export interface WorkspaceBaseline {\n    readonly items: readonly WorkspaceView[];\n    readonly archivedSessionIds: readonly SessionId[];\n    readonly pinnedSessionIds: readonly SessionId[];\n}',
+    declaration: 'export interface WorkspaceBaseline {\n    readonly items: readonly WorkspaceView[];\n    readonly archivedSessionIds: readonly SessionId[];\n    readonly pinnedSessionIds: readonly SessionId[];\n    readonly sessionTags: readonly WorkspaceSessionTag[];\n}',
   },
   {
     name: 'WorkspaceByteRange',
@@ -10798,7 +10811,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceFollowIncrement',
-    declaration: 'export type WorkspaceFollowIncrement = {\n    readonly type: \'replace\';\n    readonly value: WorkspaceBaseline;\n} | {\n    readonly type: \'upsert\';\n    readonly workspace: WorkspaceView;\n} | {\n    readonly type: \'remove\';\n    readonly workspaceId: WorkspaceId;\n} | {\n    readonly type: \'order\';\n    readonly workspaceIds: readonly WorkspaceId[];\n} | {\n    readonly type: \'archived\';\n    readonly archivedSessionIds: readonly SessionId[];\n} | {\n    readonly type: \'pinned\';\n    readonly pinnedSessionIds: readonly SessionId[];\n};',
+    declaration: 'export type WorkspaceFollowIncrement = {\n    readonly type: \'replace\';\n    readonly value: WorkspaceBaseline;\n} | {\n    readonly type: \'upsert\';\n    readonly workspace: WorkspaceView;\n} | {\n    readonly type: \'remove\';\n    readonly workspaceId: WorkspaceId;\n} | {\n    readonly type: \'order\';\n    readonly workspaceIds: readonly WorkspaceId[];\n} | {\n    readonly type: \'archived\';\n    readonly archivedSessionIds: readonly SessionId[];\n} | {\n    readonly type: \'pinned\';\n    readonly pinnedSessionIds: readonly SessionId[];\n} | {\n    readonly type: \'tags\';\n    readonly sessionTags: readonly WorkspaceSessionTag[];\n};',
   },
   {
     name: 'WorkspaceInsertBeforeRequest',
@@ -10823,6 +10836,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceRenameRequest',
     declaration: 'export interface WorkspaceRenameRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n}',
+  },
+  {
+    name: 'WorkspaceSessionTag',
+    declaration: 'export interface WorkspaceSessionTag {\n    readonly sessionId: SessionId;\n    readonly tags: readonly string[];\n}',
+  },
+  {
+    name: 'WorkspaceSetSessionTagsRequest',
+    declaration: 'export interface WorkspaceSetSessionTagsRequest {\n    readonly sessionId: SessionId;\n    readonly tags: readonly string[];\n}',
+  },
+  {
+    name: 'WorkspaceTagsValue',
+    declaration: 'export interface WorkspaceTagsValue {\n    readonly sessionTags: readonly WorkspaceSessionTag[];\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',

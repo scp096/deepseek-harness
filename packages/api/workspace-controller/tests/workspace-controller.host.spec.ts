@@ -329,6 +329,31 @@ describe('WorkspaceController commands', () => {
     await expect(controller.unpinSession({ sessionId: session.id }))
       .resolves.toEqual({ pinnedSessionIds: [] })
   })
+
+  it('replaces Session tags through the registry and maps invalid requests', async () => {
+    const { controller, ctx, root } = await harness()
+    const created = await controller.create({ path: stageDir(root, 'tags') })
+    const session = ctx.sessions.create(SessionId('tag-me'), {
+      meta: { cwd: created.workspace.path },
+    })
+
+    await expect(controller.setSessionTags({ sessionId: session.id, tags: [' bug ', 'urgent'] }))
+      .resolves.toEqual({ sessionTags: [{ sessionId: session.id, tags: ['bug', 'urgent'] }] })
+    await expect(controller.setSessionTags({ sessionId: session.id, tags: [] }))
+      .resolves.toEqual({ sessionTags: [] })
+
+    // An unknown Session is not found; an invalid tag is a caller error.
+    await expect(controller.setSessionTags({ sessionId: SessionId('unknown'), tags: ['bug'] }))
+      .rejects.toMatchObject({ code: 'session/not-found' })
+    await expect(controller.setSessionTags({ sessionId: session.id, tags: ['a'.repeat(40)] }))
+      .rejects.toMatchObject({ code: 'gateway/bad-request' })
+    // A storage fault is not a caller error and propagates as itself.
+    const registry = ctx.workspaceRegistry
+    const failing = vi.spyOn(registry, 'setSessionTags').mockRejectedValueOnce(new Error('storage down'))
+    await expect(controller.setSessionTags({ sessionId: session.id, tags: ['bug'] }))
+      .rejects.toThrow(/storage down/)
+    failing.mockRestore()
+  })
 })
 
 describe('WorkspaceController follow', () => {
@@ -381,7 +406,7 @@ describe('WorkspaceController follow', () => {
     const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'baseline',
-      value: { items: [], archivedSessionIds: [], pinnedSessionIds: [] },
+      value: { items: [], archivedSessionIds: [], pinnedSessionIds: [], sessionTags: [] },
     })
 
     const first = await controller.create({ path: stageDir(root, 'first') })
@@ -433,6 +458,15 @@ describe('WorkspaceController follow', () => {
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'pinned', pinnedSessionIds: [],
     })
+    await controller.setSessionTags({ sessionId: session.id, tags: ['bug'] })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'tags', sessionTags: [{ sessionId: session.id, tags: ['bug'] }],
+    })
+    // Clearing rides the same complete-set increment: no new frame type.
+    await controller.setSessionTags({ sessionId: session.id, tags: [] })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'tags', sessionTags: [],
+    })
     await controller.delete({ workspaceId: second.workspace.workspaceId })
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'order', workspaceIds: [first.workspace.workspaceId],
@@ -461,6 +495,8 @@ describe('WorkspaceController follow', () => {
     await workspace.attachSession(secret.id)
     await controller.pinSession({ sessionId: shared.id })
     await controller.pinSession({ sessionId: secret.id })
+    await controller.setSessionTags({ sessionId: shared.id, tags: ['visible'] })
+    await controller.setSessionTags({ sessionId: secret.id, tags: ['hidden'] })
     ctx.remoteAccess.registerPolicy('test-guest', {
       bindings: () => [
         { role: FOLLOWER, resource: { kind: 'global' } },
@@ -477,6 +513,7 @@ describe('WorkspaceController follow', () => {
         items: [expect.objectContaining({ workspaceId: shownId, sessionIds: [shared.id] })],
         archivedSessionIds: [],
         pinnedSessionIds: [shared.id],
+        sessionTags: [{ sessionId: shared.id, tags: ['visible'] }],
       },
     })
 

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-10-session-tags-in-the-workspace-browser.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-10-session-tags-in-the-workspace-browser.md
+/agent-note-session-tags-in-the-workspace-browser:
+  en: 352350ac4cfac3d3
+  zh: 9549dc4368af2f43
+/agent-note-session-tags-in-the-workspace-browser/problem:
+  en: 04cec32ac918e774
+  zh: ee1c5db3c8c2d5b5
+/agent-note-session-tags-in-the-workspace-browser/decision:
+  en: fb025274466a881b
+  zh: d5747dec9de104e6
+/agent-note-session-tags-in-the-workspace-browser/alternatives-considered:
+  en: 4e229aa1213fd5a5
+  zh: dbd8ceb778a4332a
+/agent-note-session-tags-in-the-workspace-browser/consequences:
+  en: 82283ebd4f3696a0
+  zh: 0f8341ccf6e241af

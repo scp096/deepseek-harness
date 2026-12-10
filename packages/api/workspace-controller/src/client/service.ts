@@ -101,6 +101,13 @@ export interface IWorkspaces {
    */
   unpinSession(sessionId: SessionId): Promise<void>
   /**
+   * Replace one Session's tag set.
+   * @param sessionId - Session whose tags change.
+   * @param tags - complete tag list; an empty list clears the assignment.
+   * @throws when the Host refuses an unknown Session or an out-of-bounds tag.
+   */
+  setSessionTags(sessionId: SessionId, tags: readonly string[]): Promise<void>
+  /**
    * Move a Session within one Workspace account.
    * @param workspaceId - owning Workspace.
    * @param sessionId - Session to move.
@@ -173,6 +180,11 @@ export class WorkspaceController extends Service implements IWorkspaces {
   async unpinSession(sessionId: SessionId): Promise<void> {
     const result = await this.model.unpinSession(sessionId)
     if (!result.ok) throw commandError('session unpin', result.error)
+  }
+
+  async setSessionTags(sessionId: SessionId, tags: readonly string[]): Promise<void> {
+    const result = await this.model.setSessionTags(sessionId, tags)
+    if (!result.ok) throw commandError('session tags', result.error)
   }
 
   async insertSessionBefore(

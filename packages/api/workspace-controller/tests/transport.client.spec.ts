@@ -60,6 +60,7 @@ function accepts(overrides: Partial<WorkspaceFollowSink> = {}): WorkspaceFollowS
     replaceOrder: ignore,
     replaceArchived: ignore,
     replacePinned: ignore,
+    replaceTags: ignore,
     ...overrides,
   }
 }
@@ -83,6 +84,24 @@ describe('Workspace Controller Client apply', () => {
 
     expect(streamStates(client.mock)).toEqual(['cancelled'])
     expect(client.ctx.get('workspaces')).toBeUndefined()
+  }, COLD_BOOT_TIMEOUT_MS)
+
+  pluginTest('drives Session tag mutations through the service face', async ({ mock, start }) => {
+    mock.load(workspaceWorld)
+    const client = await pluginClient(mock, start, openStream([baseline('mounted')]))
+    await vi.waitFor(() => {
+      expect(client.ctx.workspaces.list.getSnapshot()).toMatchObject({ phase: 'ready' })
+    })
+
+    await expect(client.ctx.workspaces.setSessionTags(sid('tagged'), ['bug'])).resolves.toBeUndefined()
+    expect(client.ctx.workspaces.list.getSnapshot().sessionTags)
+      .toEqual([{ sessionId: sid('tagged'), tags: ['bug'] }])
+
+    mock.unary('workspace/setSessionTags', () => err(
+      new RemoteError('session/not-found', 'missing', { sessionId: sid('gone') }),
+    ))
+    await expect(client.ctx.workspaces.setSessionTags(sid('gone'), ['bug']))
+      .rejects.toThrow(/workspace session tags failed/)
   }, COLD_BOOT_TIMEOUT_MS)
 
   pluginTest('reopens the follow and re-provides the service across a Loader rebuild', async ({ mock, start }) => {
@@ -156,6 +175,7 @@ describe('Workspace state stream', () => {
       { type: 'order', workspaceIds: [view.workspaceId] },
       { type: 'archived', archivedSessionIds: [sid('session-one')] },
       { type: 'pinned', pinnedSessionIds: [sid('session-two')] },
+      { type: 'tags', sessionTags: [{ sessionId: sid('session-three'), tags: ['bug'] }] },
     ]
     mock.stream(FOLLOW, openStream([opening, ...increments]))
     const replaceBaseline = vi.fn<WorkspaceFollowSink['replaceBaseline']>()
@@ -164,14 +184,15 @@ describe('Workspace state stream', () => {
     const replaceOrder = vi.fn<WorkspaceFollowSink['replaceOrder']>()
     const replaceArchived = vi.fn<WorkspaceFollowSink['replaceArchived']>()
     const replacePinned = vi.fn<WorkspaceFollowSink['replacePinned']>()
+    const replaceTags = vi.fn<WorkspaceFollowSink['replaceTags']>()
     const stream = createWorkspaceStateStream(remote, {
-      accept: accepts({ replaceBaseline, upsertView, removeView, replaceOrder, replaceArchived, replacePinned }),
+      accept: accepts({ replaceBaseline, upsertView, removeView, replaceOrder, replaceArchived, replacePinned, replaceTags }),
       failed: vi.fn(),
     })
 
     stream.start()
     stream.start()
-    await vi.waitFor(() => { expect(replacePinned).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(replaceTags).toHaveBeenCalledOnce() })
 
     expect(replaceBaseline).toHaveBeenCalledWith(opening.value)
     expect(upsertView).toHaveBeenCalledWith(view)
@@ -179,6 +200,7 @@ describe('Workspace state stream', () => {
     expect(replaceOrder).toHaveBeenCalledWith([view.workspaceId])
     expect(replaceArchived).toHaveBeenCalledWith(['session-one'])
     expect(replacePinned).toHaveBeenCalledWith(['session-two'])
+    expect(replaceTags).toHaveBeenCalledWith([{ sessionId: 'session-three', tags: ['bug'] }])
     await stream.dispose()
     expect(streamStates(mock)).toEqual(['cancelled'])
   })
@@ -346,7 +368,7 @@ describe('WorkspaceController', () => {
   it('returns no Workspace when startup is ineligible without changing the list', async ({ mock, start }) => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
-    model.replaceBaseline({ items: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    model.replaceBaseline({ items: [], archivedSessionIds: [], pinnedSessionIds: [], sessionTags: [] })
     const controller = new WorkspaceController(client.ctx, model)
     const before = model.getSnapshot()
     mock.remote.workspace.initializeDefault.mockResolvedValueOnce({ ok: true, value: undefined })
@@ -357,7 +379,7 @@ describe('WorkspaceController', () => {
   it('publishes the model source and exposes successful Workspace commands', async ({ mock, start }) => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
-    model.replaceBaseline({ items: [workspace('one')], archivedSessionIds: [], pinnedSessionIds: [] })
+    model.replaceBaseline({ items: [workspace('one')], archivedSessionIds: [], pinnedSessionIds: [], sessionTags: [] })
     const controller = new WorkspaceController(client.ctx, model)
 
     expect(controller.list).toBe(model)

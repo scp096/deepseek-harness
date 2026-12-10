@@ -18,13 +18,16 @@ export { WorkspaceMoveInvalidError } from './entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
-import type { SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
+import { normalizeSessionTags } from './tags.ts'
+import type { SessionActivity, SessionTagAssignment, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
 
 export type {
-  SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, Workspace,
+  SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, SessionTagAssignment, Workspace,
 } from './types.ts'
-export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
-export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
+export { workspaceDomainState, workspaceRecord, workspaceDomainSpec, sessionTagAssignment } from './spec.ts'
+export type { SessionTagAssignmentRecord, WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
+export { SESSION_TAG_MAX_LENGTH, SESSION_TAGS_MAX_PER_SESSION, WorkspaceInvalidTagError } from './tags.ts'
+export type { SessionTagRejection } from './tags.ts'
 export { realpathNormalize } from './paths.ts'
 
 /** Identifies one workspace record (see `src/types.ts` for the brand rationale). */
@@ -40,16 +43,16 @@ export function WorkspaceId(id: string): WorkspaceId {
 }
 
 /**
- * An archiveSession or pinSession request named a session neither live nor in
- * session persistence — a definite miss only; storage faults propagate as
- * themselves.
+ * An archiveSession, pinSession, or setSessionTags request named a session
+ * neither live nor in session persistence — a definite miss only; storage
+ * faults propagate as themselves.
  */
 export class WorkspaceUnknownSessionError extends Error {
   /**
    * @param sessionId - The unknown session id.
    * @param verb - The registry operation that named the session.
    */
-  constructor(readonly sessionId: SessionId, verb: 'archive' | 'pin') {
+  constructor(readonly sessionId: SessionId, verb: 'archive' | 'pin' | 'tag') {
     super(`cannot ${verb} session '${sessionId}': live sessions and session persistence hold no such session`)
     this.name = 'WorkspaceUnknownSessionError'
   }
@@ -488,6 +491,59 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
+   * The registry-global Session tag assignments, in registry order. A Session
+   * with no tags has no entry; the browser derives its tag set as empty.
+   * @returns one entry per tagged Session.
+   */
+  get sessionTags(): readonly SessionTagAssignment[] {
+    return this.requireState().sessionTags
+  }
+
+  /**
+   * Replace one Session's tag set durably. The request is normalized first
+   * (trimmed, exact duplicates dropped, bounded by `normalizeSessionTags`) and
+   * an empty result clears the assignment. A non-empty set requires the
+   * Session to exist (live or in session persistence); clearing one resolves
+   * without that check because removing an id cannot introduce an unknown
+   * one. A set equal to the current one resolves without writing.
+   * @param sessionId - The Session whose tags change.
+   * @param tags - Requested tags in display order.
+   * @returns resolution after durability.
+   * @throws {WorkspaceInvalidTagError} when a tag breaks a tag bound.
+   * @throws {WorkspaceUnknownSessionError} when a tagged Session does not exist.
+   */
+  async setSessionTags(sessionId: SessionId, tags: readonly string[]): Promise<void> {
+    // Normalize before taking a queue slot, and let an invalid request reject
+    // through the returned promise instead of throwing synchronously.
+    const normalized = normalizeSessionTags(tags)
+    await this.enqueueOperation(async () => {
+      const state = this.requireState()
+      const existing = state.sessionTags.find(entry => entry.sessionId === sessionId)
+      if (normalized.length === 0) {
+        if (existing === undefined) return
+        await this.setState({
+          ...state,
+          sessionTags: state.sessionTags.filter(entry => entry.sessionId !== sessionId),
+        })
+        return
+      }
+      if (existing !== undefined && sameSessionTags(existing.tags, normalized)) return
+      if (!(await this.sessionKnown(sessionId))) {
+        throw new WorkspaceUnknownSessionError(sessionId, 'tag')
+      }
+      const current = this.requireState()
+      const assignment: WorkspaceDomainState['sessionTags'][number] = { sessionId, tags: normalized }
+      await this.setState({
+        ...current,
+        sessionTags: current.sessionTags.some(entry => entry.sessionId === sessionId)
+          ? current.sessionTags.map(entry => entry.sessionId === sessionId ? assignment : entry)
+          : [...current.sessionTags, assignment],
+      })
+    })
+  }
+
+
+  /**
    * Whether a session is live, header-indexed, or present in a fresh
    * persistence listing. Only a definite miss returns false — a failing
    * `sessionPersistence.list()` propagates so storage faults never
@@ -753,6 +809,7 @@ export class WorkspaceRegistry extends Service {
         workspaceIds,
         archivedSessionIds: state.archivedSessionIds,
         pinnedSessionIds: state.pinnedSessionIds,
+        sessionTags: state.sessionTags,
       })
     }
     await this.setState({
@@ -760,6 +817,7 @@ export class WorkspaceRegistry extends Service {
       workspaceIds,
       archivedSessionIds: state.archivedSessionIds,
       pinnedSessionIds: state.pinnedSessionIds,
+      sessionTags: state.sessionTags,
     })
   }
 
@@ -803,6 +861,16 @@ export class WorkspaceRegistry extends Service {
         }
         accounted.set(sessionId, id)
       }
+    }
+
+    const tagged = new Set<SessionId>()
+    for (const assignment of state.sessionTags) {
+      if (tagged.has(assignment.sessionId)) {
+        throw new Error(
+          `workspace domain is inconsistent: session '${assignment.sessionId}' has two tag assignments`,
+        )
+      }
+      tagged.add(assignment.sessionId)
     }
   }
 
@@ -927,5 +995,8 @@ export class WorkspaceRegistry extends Service {
 
 const sameSessionIds = (left: readonly SessionId[], right: readonly SessionId[]): boolean =>
   left.length === right.length && left.every((id, index) => id === right[index])
+
+const sameSessionTags = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((tag, index) => tag === right[index])
 
 export default WorkspaceRegistry

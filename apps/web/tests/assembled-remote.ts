@@ -90,6 +90,7 @@ interface CapturedFixture {
       readonly items: readonly WorkspaceView[]
       readonly archivedSessionIds: readonly string[]
       readonly pinnedSessionIds: readonly string[]
+      readonly sessionTags?: readonly { readonly sessionId: string; readonly tags: readonly string[] }[]
     }
   }
   readonly control: ControlBaseline
@@ -190,6 +191,7 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
         items: structuredClone(workspaces),
         archivedSessionIds: structuredClone(fixture.workspace.value.archivedSessionIds),
         pinnedSessionIds: structuredClone(fixture.workspace.value.pinnedSessionIds),
+        sessionTags: structuredClone(fixture.workspace.value.sessionTags ?? []),
       },
     })
   })

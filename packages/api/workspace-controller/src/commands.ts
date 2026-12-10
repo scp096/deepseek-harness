@@ -6,12 +6,13 @@ import {
   WorkspaceActiveSessionError,
   WorkspaceArchivedSessionPinError,
   WorkspaceId,
+  WorkspaceInvalidTagError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
   WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import { workspaceView } from './feed.ts'
+import { detachSessionTags, workspaceView } from './feed.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
@@ -25,6 +26,8 @@ import type {
   WorkspacePinSessionRequest,
   WorkspacePinValue,
   WorkspaceRenameRequest,
+  WorkspaceSetSessionTagsRequest,
+  WorkspaceTagsValue,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -224,6 +227,28 @@ export class WorkspaceCommands {
   async unpinSession(request: WorkspaceUnpinSessionRequest): Promise<WorkspacePinValue> {
     await this.ctx.workspaceRegistry.unpinSession(request.sessionId)
     return { pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds] }
+  }
+
+  /**
+   * Replace one Session's tag set. The Host normalizes and bounds the
+   * request; an empty list clears the assignment, and clearing an id whose
+   * Session is gone still resolves.
+   * @param request - Session identity and its complete requested tags.
+   * @returns the complete resulting tag assignment set.
+   */
+  async setSessionTags(request: WorkspaceSetSessionTagsRequest): Promise<WorkspaceTagsValue> {
+    try {
+      await this.ctx.workspaceRegistry.setSessionTags(request.sessionId, request.tags)
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownSessionError) {
+        throw new RemoteError('session/not-found', error.message, { sessionId: request.sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceInvalidTagError) {
+        throw new RemoteError('gateway/bad-request', error.message, {}, { cause: error })
+      }
+      throw error
+    }
+    return { sessionTags: detachSessionTags(this.ctx.workspaceRegistry.sessionTags) }
   }
 
   private requireWorkspace(workspaceId: WorkspaceId): Workspace {

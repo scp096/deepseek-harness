@@ -480,6 +480,46 @@ export interface SessionRenameDialogInjected {
   renameSession: (sessionId: SessionId, title: string) => Promise<void>
 }
 
+/** A Session tag edit the row menu asked for; the dialog entry opens on it. */
+export interface SessionTagRequest {
+  /** Session whose tags change. */
+  sessionId: SessionId
+  /** The row's display title, named in the dialog. */
+  displayTitle: string
+  /** Tags assigned when the request was raised, in assignment order. */
+  tags: readonly string[]
+  /** Every tag in use at request time; the dialog offers these as additions. */
+  knownTags: readonly string[]
+}
+
+/** Tag action share: the row only raises the editor request; the dialog entry answers it. */
+export interface SessionTagsInjected {
+  /** Ask for the tag editor, seeded with the row's current assignment. */
+  requestSessionTags: (sessionId: SessionId, displayTitle: string) => void
+}
+
+/** Tag editor share: the pending request, its settlement, and the durable hop. */
+export interface SessionTagDialogInjected {
+  hooks: {
+    /** The tag edit asked for, until the dialog consumes or cancels it. */
+    tagEditorRequest: HostObservable<SessionTagRequest | null>
+  }
+  /** Consume or cancel the pending request. */
+  settleTagEditor: () => void
+  /**
+   * Replace a Session's complete tag set; resolves once the Host has it
+   * durable, and rejects with the Host's refusal for an invalid set.
+   */
+  setSessionTags: (sessionId: SessionId, tags: readonly string[]) => Promise<void>
+}
+
+/** Props of the tag editor entry in `shell.overlay`. */
+export type SessionTagDialogProps =
+  PropsRuntime<'shell.overlay'>
+  & PropsLocale<'workspace'>
+  & Omit<SessionTagDialogInjected, 'hooks'>
+  & PropsHooks<SessionTagDialogInjected['hooks']>
+
 /** Existing overlay share: the current notice and its dismissal. */
 export interface RowToastInjected {
   hooks: {

@@ -16,6 +16,8 @@ import type {
   WorkspacePinSessionRequest,
   WorkspacePinValue,
   WorkspaceRenameRequest,
+  WorkspaceSetSessionTagsRequest,
+  WorkspaceTagsValue,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -102,6 +104,11 @@ class FakeWorkspaceRemote implements WorkspaceRemote {
     _request: WorkspaceUnpinSessionRequest,
   ) => Promise<RemoteResult<WorkspacePinValue>> = () =>
     Promise.resolve(remoteOk({ pinnedSessionIds: [] }))
+  onSetSessionTags: (
+    request: WorkspaceSetSessionTagsRequest,
+  ) => Promise<RemoteResult<WorkspaceTagsValue>> = request => Promise.resolve(remoteOk({
+    sessionTags: request.tags.length === 0 ? [] : [{ sessionId: request.sessionId, tags: [...request.tags] }],
+  }))
 
   create(request: WorkspaceCreateRequest): Promise<RemoteResult<WorkspaceCreateValue>> {
     this.record('create', request)
@@ -148,6 +155,11 @@ class FakeWorkspaceRemote implements WorkspaceRemote {
     return this.onUnpinSession(request)
   }
 
+  setSessionTags(request: WorkspaceSetSessionTagsRequest): Promise<RemoteResult<WorkspaceTagsValue>> {
+    this.record('setSessionTags', request)
+    return this.onSetSessionTags(request)
+  }
+
   follow(_signal?: AbortSignal): RemoteStreamHandle<WorkspaceFollowFrame, never> {
     return streamHandle<WorkspaceFollowFrame>((async function* () {})())
   }
@@ -166,8 +178,9 @@ function baseline(
   items: readonly WorkspaceView[] = [],
   archivedSessionIds: readonly SessionId[] = [],
   pinnedSessionIds: readonly SessionId[] = [],
+  sessionTags: WorkspaceTagsValue['sessionTags'] = [],
 ): void {
-  model.replaceBaseline({ items, archivedSessionIds, pinnedSessionIds })
+  model.replaceBaseline({ items, archivedSessionIds, pinnedSessionIds, sessionTags })
 }
 
 describe('ClientWorkspaceModel', () => {
@@ -514,6 +527,64 @@ describe('ClientWorkspaceModel', () => {
     await expect(model.archiveSession(sid('pinned'))).resolves.toMatchObject({ ok: true })
     expect(model.getSnapshot().archivedSessionIds).toEqual(['pinned'])
     expect(model.getSnapshot().pinnedSessionIds).toEqual(['kept'])
+  })
+
+  it('applies tag mutation echoes and keeps the latest reply', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    baseline(model, [], [], [], [{ sessionId: sid('kept'), tags: ['bug'] }])
+    expect(model.getSnapshot().sessionTags).toEqual([{ sessionId: 'kept', tags: ['bug'] }])
+
+    await expect(model.setSessionTags(sid('fresh'), ['urgent'])).resolves.toMatchObject({ ok: true })
+    expect(model.getSnapshot().sessionTags).toEqual([{ sessionId: 'fresh', tags: ['urgent'] }])
+    expect(remote.calls).toContainEqual({
+      method: 'setSessionTags', request: { sessionId: 'fresh', tags: ['urgent'] },
+    })
+
+    await expect(model.setSessionTags(sid('fresh'), [])).resolves.toMatchObject({ ok: true })
+    expect(model.getSnapshot().sessionTags).toEqual([])
+
+    const before = model.getSnapshot()
+    model.replaceTags([])
+    expect(model.getSnapshot()).toBe(before)
+    // A same-length set still installs when a tag or a Session differs.
+    model.replaceTags([{ sessionId: sid('fresh'), tags: ['changed'] }])
+    expect(model.getSnapshot().sessionTags).toEqual([{ sessionId: 'fresh', tags: ['changed'] }])
+    model.replaceTags([{ sessionId: sid('fresh'), tags: ['longer', 'list'] }])
+    expect(model.getSnapshot().sessionTags).toEqual([{ sessionId: 'fresh', tags: ['longer', 'list'] }])
+    model.replaceTags([{ sessionId: sid('other'), tags: ['later'] }])
+    expect(model.getSnapshot().sessionTags).toEqual([{ sessionId: 'other', tags: ['later'] }])
+  })
+
+  it('keeps the latest tag reply when overlapping requests settle out of order', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    const firstGate = deferred<RemoteResult<WorkspaceTagsValue>>()
+    const secondGate = deferred<RemoteResult<WorkspaceTagsValue>>()
+    let request = 0
+    remote.onSetSessionTags = () => request++ === 0 ? firstGate.promise : secondGate.promise
+
+    const first = model.setSessionTags(sid('first'), ['one'])
+    const second = model.setSessionTags(sid('second'), ['two'])
+    secondGate.resolve(remoteOk({ sessionTags: [{ sessionId: sid('second'), tags: ['two'] }] }))
+    await expect(second).resolves.toMatchObject({ ok: true })
+    expect(model.getSnapshot().sessionTags).toEqual([{ sessionId: 'second', tags: ['two'] }])
+    firstGate.resolve(remoteOk({ sessionTags: [{ sessionId: sid('first'), tags: ['one'] }] }))
+    await expect(first).resolves.toMatchObject({ ok: true })
+    expect(model.getSnapshot().sessionTags).toEqual([{ sessionId: 'second', tags: ['two'] }])
+  })
+
+  it('keeps a pushed tag set when a reply lands later', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    const gate = deferred<RemoteResult<WorkspaceTagsValue>>()
+    remote.onSetSessionTags = () => gate.promise
+
+    const pending = model.setSessionTags(sid('first'), ['one'])
+    model.replaceTags([{ sessionId: sid('other'), tags: ['pushed'] }])
+    gate.resolve(remoteOk({ sessionTags: [{ sessionId: sid('first'), tags: ['one'] }] }))
+    await expect(pending).resolves.toMatchObject({ ok: true })
+    expect(model.getSnapshot().sessionTags).toEqual([{ sessionId: 'other', tags: ['pushed'] }])
   })
 
   it('keeps the newest row and places Workspaces missing from partial orders last', async () => {

@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
+import { SESSION_TAGS_MAX_PER_SESSION } from './tags.ts'
 import type { WorkspaceId } from './types.ts'
 
 /** Workspace id schema at the durable boundary; branding has no runtime representation. */
@@ -43,6 +44,21 @@ const workspacePendingMutation = z.discriminatedUnion('operation', [
 ])
 
 /**
+ * One Session's durable tag assignment. A Session with no tags has no entry,
+ * so clearing the last tag removes the entry instead of storing an empty list.
+ * Non-empty tags and the per-Session count are enforced here; the code-point
+ * length is enforced on write by `normalizeSessionTags` because zod counts
+ * UTF-16 code units.
+ */
+export const sessionTagAssignment = z.object({
+  sessionId,
+  tags: z.array(z.string().min(1)).min(1).max(SESSION_TAGS_MAX_PER_SESSION),
+})
+
+/** One stored Session tag assignment, inferred from {@link sessionTagAssignment}. */
+export type SessionTagAssignmentRecord = z.infer<typeof sessionTagAssignment>
+
+/**
  * Durable registry state. `initialized` distinguishes a valid empty registry
  * from one that still needs the header-only history bootstrap;
  * `workspaceIds` is the authoritative display order. `archivedSessionIds` is
@@ -51,8 +67,11 @@ const workspacePendingMutation = z.discriminatedUnion('operation', [
  * position), so the set never participates in the one-owner accounting
  * invariant. `pinnedSessionIds` is the registry-global pin set in pin order
  * (most recently pinned first); pinning and archival are mutually
- * exclusive, so archiving drops the session's pin. Both session sets are
- * defaulted so records written before the fields parse unchanged.
+ * exclusive, so archiving drops the session's pin. `sessionTags` holds the
+ * registry-global tag assignment for tagged sessions only, in insertion
+ * order; it neither touches accounting nor survives as an empty entry. All
+ * three session collections are defaulted so records written before the
+ * fields parse unchanged.
  */
 export const workspaceDomainState = z.object({
   initialized: z.boolean(),
@@ -61,6 +80,7 @@ export const workspaceDomainState = z.object({
   workspaceIds: z.array(workspaceId),
   archivedSessionIds: z.array(sessionId).default([]),
   pinnedSessionIds: z.array(sessionId).default([]),
+  sessionTags: z.array(sessionTagAssignment).default([]),
   pendingMutation: workspacePendingMutation.optional(),
 })
 
@@ -78,7 +98,9 @@ export const workspaceDomainSpec = defineDomain({
   version: 2,
   global: {
     schema: workspaceDomainState,
-    initial: { initialized: false, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] },
+    initial: {
+      initialized: false, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [], sessionTags: [],
+    },
   },
   tables: { workspaces: domainTable<WorkspaceId, WorkspaceRecord>(workspaceRecord) },
 })

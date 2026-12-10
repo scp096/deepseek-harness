@@ -425,6 +425,14 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('unpinSession') unpinSession(request: WorkspaceUnpinSessionRequest): Promise<WorkspacePinValue>
 
 /**
+ * Replace one Session's tags. The Host normalizes the set and bounds it;
+ * an empty list clears the assignment.
+ * @param request - Session identity and its complete requested tags.
+ * @returns the complete resulting tag assignment set.
+ */
+@Remote('setSessionTags') setSessionTags(request: WorkspaceSetSessionTagsRequest): Promise<WorkspaceTagsValue>
+
+/**
  * Stream a complete Workspace baseline followed by ordered increments. A
  * non-owner receives only the Workspaces and Sessions `allows()` admits.
  * When a delivered Workspace is no longer admitted at its next change or
@@ -632,6 +640,21 @@ pinSession(sessionId: SessionId): Promise<void>
  * @returns resolution after durability.
  */
 unpinSession(sessionId: SessionId): Promise<void>
+
+/**
+ * Replace one Session's tag set durably. The request is normalized first
+ * (trimmed, exact duplicates dropped, bounded by `normalizeSessionTags`) and
+ * an empty result clears the assignment. A non-empty set requires the
+ * Session to exist (live or in session persistence); clearing one resolves
+ * without that check because removing an id cannot introduce an unknown
+ * one. A set equal to the current one resolves without writing.
+ * @param sessionId - The Session whose tags change.
+ * @param tags - Requested tags in display order.
+ * @returns resolution after durability.
+ * @throws {WorkspaceInvalidTagError} when a tag breaks a tag bound.
+ * @throws {WorkspaceUnknownSessionError} when a tagged Session does not exist.
+ */
+async setSessionTags(sessionId: SessionId, tags: readonly string[]): Promise<void>
 
 /**
  * Resolve by canonical directory path without creating or mutating a

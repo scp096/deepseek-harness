@@ -3,7 +3,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { Deque } from '@deepseek-ai/dsh-deque'
 import type { DomainChanged } from '@deepseek-ai/dsh-storage-domain'
-import type { Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
+import type { SessionTagAssignment, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
 import {
   workspaceDomainState,
   workspaceRecord,
@@ -12,6 +12,7 @@ import {
 import type {
   WorkspaceBaseline,
   WorkspaceFollowFrame,
+  WorkspaceSessionTag,
   WorkspaceView,
 } from './types.ts'
 
@@ -34,6 +35,15 @@ export function workspaceView(workspace: Workspace): WorkspaceView {
   }
 }
 
+/**
+ * Copy the registry's Session tag assignments into a detached Remote value.
+ * @param assignments - authoritative registry assignments.
+ * @returns one fresh entry per tagged Session, each with its own tags array.
+ */
+export function detachSessionTags(assignments: readonly SessionTagAssignment[]): WorkspaceSessionTag[] {
+  return assignments.map(entry => ({ sessionId: entry.sessionId, tags: [...entry.tags] }))
+}
+
 function changedWorkspaceView(workspaceId: string, value: unknown): WorkspaceView {
   const record: WorkspaceRecord = workspaceRecord.parse(value)
   return {
@@ -53,6 +63,7 @@ export class WorkspaceFeed {
   private order: readonly string[]
   private archived: readonly string[]
   private pinned: readonly string[]
+  private tags: readonly WorkspaceSessionTag[]
 
   /** @param ctx - Host context containing the authoritative Workspace registry. */
   constructor(private readonly ctx: Context) {
@@ -61,6 +72,7 @@ export class WorkspaceFeed {
     this.order = baseline.map(workspace => String(workspace.id))
     this.archived = ctx.workspaceRegistry.archivedSessionIds.map(String)
     this.pinned = ctx.workspaceRegistry.pinnedSessionIds.map(String)
+    this.tags = detachSessionTags(ctx.workspaceRegistry.sessionTags)
     ctx.on('domain/changed', (change: DomainChanged) => { this.changed(change) })
     ctx.effect(() => () => {
       for (const follower of this.followers) follower.close()
@@ -77,6 +89,7 @@ export class WorkspaceFeed {
       items: this.ctx.workspaceRegistry.list().map(workspaceView),
       archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
       pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds],
+      sessionTags: detachSessionTags(this.ctx.workspaceRegistry.sessionTags),
     }
   }
 
@@ -126,6 +139,11 @@ export class WorkspaceFeed {
         this.pinned = nextPinned
         this.publish({ type: 'pinned', pinnedSessionIds: [...state.pinnedSessionIds] })
       }
+      const nextTags = detachSessionTags(state.sessionTags)
+      if (!sameTags(this.tags, nextTags)) {
+        this.tags = nextTags
+        this.publish({ type: 'tags', sessionTags: detachSessionTags(state.sessionTags) })
+      }
       return
     }
     if (change.table !== 'workspaces') return
@@ -148,6 +166,14 @@ export class WorkspaceFeed {
 
 function sameStrings(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
+/** Compare two tag projections by Session, order, and tag list. */
+function sameTags(left: readonly WorkspaceSessionTag[], right: readonly WorkspaceSessionTag[]): boolean {
+  return left.length === right.length && left.every((entry, index) => {
+    const other = right[index] as WorkspaceSessionTag
+    return entry.sessionId === other.sessionId && sameStrings(entry.tags, other.tags)
+  })
 }
 
 class WorkspaceFollower {

@@ -489,3 +489,24 @@
     transition: none;
   }
 }
+
+/* Assigned tags: the Session hover card and the flat search result show the
+   assignment in place; the row itself stays a single-line title. */
+.hoverTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hoverTag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.searchResultTag {
+  flex: none;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -60,6 +60,16 @@ export interface SessionActivity {
 }
 
 /**
+ * One Session's durable tag assignment. Untagged Sessions have no assignment,
+ * so a Session's tag set is the matching entry's `tags`, or empty.
+ */
+export interface SessionTagAssignment {
+  readonly sessionId: SessionId
+  /** Tags in assignment order; already normalized by the registry. */
+  readonly tags: readonly string[]
+}
+
+/**
  * One workspace: a stable id over an existing directory, a display title, and
  * an ordered candidate account of sessions. Membership validates header cwd
  * against the workspace path, but preserves an existing account when its

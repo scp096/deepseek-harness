@@ -149,12 +149,33 @@ export interface WorkspacePinValue {
   readonly pinnedSessionIds: readonly SessionId[]
 }
 
+/** One Session's tag set as held by the Host registry. */
+export interface WorkspaceSessionTag {
+  readonly sessionId: SessionId
+  /** Tags in assignment order. */
+  readonly tags: readonly string[]
+}
+
+/** Replacement tag set for one Session. */
+export interface WorkspaceSetSessionTagsRequest {
+  readonly sessionId: SessionId
+  /** Complete requested tags; an empty list clears the assignment. */
+  readonly tags: readonly string[]
+}
+
+/** Complete Session tag assignment set after a mutation. */
+export interface WorkspaceTagsValue {
+  readonly sessionTags: readonly WorkspaceSessionTag[]
+}
+
 /** Complete reconnect baseline for Workspace browser state. */
 export interface WorkspaceBaseline {
   readonly items: readonly WorkspaceView[]
   readonly archivedSessionIds: readonly SessionId[]
   /** Registry-global pin set, most recently pinned first. */
   readonly pinnedSessionIds: readonly SessionId[]
+  /** Registry-global tag assignments, one entry per tagged Session. */
+  readonly sessionTags: readonly WorkspaceSessionTag[]
 }
 
 /**
@@ -169,6 +190,7 @@ export type WorkspaceFollowIncrement =
   | { readonly type: 'order'; readonly workspaceIds: readonly WorkspaceId[] }
   | { readonly type: 'archived'; readonly archivedSessionIds: readonly SessionId[] }
   | { readonly type: 'pinned'; readonly pinnedSessionIds: readonly SessionId[] }
+  | { readonly type: 'tags'; readonly sessionTags: readonly WorkspaceSessionTag[] }
 
 /** Workspace state stream; every generation starts with exactly one baseline. */
 export type WorkspaceFollowFrame =

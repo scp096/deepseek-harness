@@ -76,10 +76,12 @@ const workspaceState = (
   items: readonly WorkspaceView[],
   archivedSessionIds: readonly SessionId[] = [],
   pinnedSessionIds: readonly SessionId[] = [],
+  sessionTags: WorkspaceSnapshot['sessionTags'] = [],
 ): WorkspaceSnapshot => ({
   items,
   archivedSessionIds,
   pinnedSessionIds,
+  sessionTags,
   state: 'idle',
   phase: 'ready',
   error: null,
@@ -169,6 +171,50 @@ function rerender(b: ReturnType<typeof mount>, overrides: Partial<WorkspaceBrows
   Object.assign(b.props, overrides)
   b.view.rerender(<WorkspaceBrowser {...b.props} />)
 }
+
+describe('tag filter bar', () => {
+  it('narrows the list to the picked tag and clears on a second pick', () => {
+    const b = mount({
+      useSessions: hook(sessionState([summary('tagged', 2), summary('other', 1)])),
+      useWorkspaces: hook(workspaceState(
+        [workspace('alpha', ['tagged', 'other'])],
+        [],
+        [],
+        [{ sessionId: sid('tagged'), tags: ['Bug'] }],
+      )),
+    })
+    expect(screen.getByRole('toolbar', { name: '按标签筛选' })).toBeTruthy()
+    fireEvent.click(screen.getByText('alpha'))
+    expect(screen.getByText('other')).toBeTruthy()
+
+    const chip = screen.getByRole<HTMLButtonElement>('button', { name: 'Bug' })
+    fireEvent.click(chip)
+    expect(b.store.getSnapshot().tagFilter).toBe('Bug')
+    expect(chip.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByText('other')).toBeNull()
+    expect(screen.getByText('tagged')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole<HTMLButtonElement>('button', { name: 'Bug' }))
+    expect(b.store.getSnapshot().tagFilter).toBeUndefined()
+    expect(screen.getByText('other')).toBeTruthy()
+  })
+
+  it('explains an empty tag view and offers the way back', () => {
+    const b = mount({
+      useSessions: hook(sessionState([summary('gone', 1)])),
+      useWorkspaces: hook(workspaceState(
+        [workspace('alpha', ['gone'])],
+        [sid('gone')],
+        [],
+        [{ sessionId: sid('gone'), tags: ['Bug'] }],
+      )),
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Bug' }))
+    expect(screen.getByText('没有带“Bug”标签的会话')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '查看其他会话' }))
+    expect(b.store.getSnapshot().tagFilter).toBeUndefined()
+  })
+})
 
 describe('WorkspaceBrowser', () => {
   it.each(['workspace', 'flat', 'ungrouped'] as const)('passes the standard menu factory through the %s list', (mode) => {
