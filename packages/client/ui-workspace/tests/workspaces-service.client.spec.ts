@@ -98,6 +98,7 @@ function workspaceState(
     items,
     archivedSessionIds,
     pinnedSessionIds: [],
+    sessionTags: [],
     phase,
     state: phase === 'ready' ? 'idle' : 'loading',
     error: null,
@@ -236,6 +237,20 @@ class FakeWorkspaces implements IWorkspaces {
       ...state,
       pinnedSessionIds: state.pinnedSessionIds.filter(id => id !== sessionId),
     }))
+  }
+
+  readonly tagCalls: { sessionId: SessionId; tags: readonly string[] }[] = []
+
+  setSessionTags(sessionId: SessionId, tags: readonly string[]): Promise<void> {
+    this.tagCalls.push({ sessionId, tags })
+    this.list.update(state => ({
+      ...state,
+      sessionTags: [
+        ...state.sessionTags.filter(entry => entry.sessionId !== sessionId),
+        ...(tags.length === 0 ? [] : [{ sessionId, tags: [...tags] }]),
+      ],
+    }))
+    return Promise.resolve()
   }
 }
 

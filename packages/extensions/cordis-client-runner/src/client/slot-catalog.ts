@@ -6246,6 +6246,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-subagent SessionDropZone id \'subagent.session-drop\'',
       'client-ui-workspace SessionRenameDialog id \'workspace.session-rename\'',
       'client-ui-workspace SessionArchiveConfirmDialog id \'workspace.session-archive\'',
+      'client-ui-workspace SessionTagDialog id \'workspace.session-tags\'',
       'client-ui-workspace RowActionToast id \'workspace.row-toast\'',
       'app-cast FloatLayer id \'app-cast\'',
       'cua PermissionToast id \'cua-permission-outcome\'',

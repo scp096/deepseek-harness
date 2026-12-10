@@ -551,6 +551,7 @@ type WorkspaceFollowFrame =
       readonly items: readonly WorkspaceView[]
       readonly archivedSessionIds: readonly SessionId[]
       readonly pinnedSessionIds: readonly SessionId[]
+      readonly sessionTags: readonly { readonly sessionId: SessionId; readonly tags: readonly string[] }[]
     }
   }
   | { readonly type: 'upsert'; readonly workspace: WorkspaceView }
@@ -2204,6 +2205,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
   const archivedSessionIds: SessionId[] = []
   // Registry-global pin set, most recently pinned first; this fixture never pins.
   const pinnedSessionIds: SessionId[] = []
+  const sessionTags: Array<{ sessionId: SessionId; tags: string[] }> = []
   const workspaceSnapshot = (workspace: FixtureWorkspace): WorkspaceView => ({
     ...workspace,
     sessionIds: [...workspace.sessionIds],
@@ -2214,6 +2216,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
       items: workspaces.map(workspaceSnapshot),
       archivedSessionIds: [...archivedSessionIds],
       pinnedSessionIds: [...pinnedSessionIds],
+      sessionTags: sessionTags.map(entry => ({ sessionId: entry.sessionId, tags: [...entry.tags] })),
     },
   })
 

@@ -647,3 +647,131 @@
     transition: none;
   }
 }
+
+/* Tag filter: one dense row above the list. It never wraps, so many tags
+   scroll sideways instead of taking height from the Session list. */
+.tagFilterBar {
+  flex: none;
+  min-width: 0;
+  padding: 0 12px 6px;
+}
+
+.tagFilterChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tagFilterChips::-webkit-scrollbar {
+  display: none;
+}
+
+.tagFilterChip {
+  flex: none;
+  max-width: 148px;
+}
+
+.tagFilterChipText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tag editor dialog. */
+.tagForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tagFormDescription {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.tagFormEmpty {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.tagChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tagChip {
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.tagChipLabel {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tagChipRemove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  corner-shape: round;
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .tagChipRemove:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.tagFormField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tagFormCount {
+  align-self: flex-end;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.tagSuggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tagSuggestionsLabel {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.tagSuggestionsList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tagSuggestion {
+  height: 22px;
+  font-size: 11px;
+}

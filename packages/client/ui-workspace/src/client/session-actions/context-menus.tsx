@@ -8,10 +8,11 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {
   ArchiveSessionInjected, ForkSessionInjected, PinSessionInjected, RenameSessionInjected, SessionIdInjected,
+  SessionTagsInjected,
 } from '../contract/slots.ts'
 
 type Actions = Omit<PinSessionInjected & ArchiveSessionInjected, 'hooks'>
-  & ForkSessionInjected & RenameSessionInjected & SessionIdInjected
+  & ForkSessionInjected & RenameSessionInjected & SessionIdInjected & SessionTagsInjected
   & { readonly markSession: (sessionId: SessionId, unread: boolean) => void }
 
 /**
@@ -69,6 +70,13 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
     id: 'fork', label: t('menu.fork'), icon: { key: 'workspace.fork' }, commandId: 'session.fork' as ShortcutCommandId,
     run: () => { actions.forkSession(target.sessionId) },
   }] : [])
+  register('tags', 350, ['workspace/setSessionTags'], (target) => {
+    if (!allowed(target, 'workspace/setSessionTags')) return []
+    return [{
+      id: 'tags', label: t('menu.tags'), icon: { key: 'workspace.tags' },
+      run: () => { actions.requestSessionTags(target.sessionId, target.displayTitle) },
+    }]
+  })
   const copyId = (sessionId: SessionId, separatorBefore: boolean): MenuAction => ({
     id: 'copy', label: t('menu.sessionId'), icon: { key: 'workspace.copy' }, separatorBefore,
     run: () => actions.copySessionId(sessionId),
