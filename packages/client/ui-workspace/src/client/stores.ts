@@ -1,6 +1,6 @@
 /**
- * The workspace browser's viewing store: the session-list grouping mode,
- * persisted across reloads. Module level exports the factory only (a
+ * The workspace browser's viewing store: the session-list grouping mode and
+ * selected Workspace tabs, persisted across reloads. Module level exports the factory only (a
  * module-level handle would pin the store identity across plugin reloads);
  * register() receives the factory and the browser derives its PropsStore
  * share from the return type.
@@ -13,8 +13,8 @@ import { reconcileManualOrder, type ArchivedFilter, type SessionRowState } from 
 /** Browser-local order account for the hierarchy-free flat Session list. */
 export const FLAT_SESSION_ORDER_KEY = '__flat_session_order__'
 
-/** Session-list grouping mode: sibling Workspace sections, a Workspace tree, or one flat list. */
-export type SessionGroupBy = 'workspace' | 'workspace-tree' | 'flat'
+/** Session-list grouping mode: sibling Workspace sections, Workspace tabs, a Workspace tree, or one flat list. */
+export type SessionGroupBy = 'workspace' | 'workspace-tabs' | 'workspace-tree' | 'flat'
 /** Session order: saved manual positions or current recency. */
 export type SessionOrderBy = 'manual' | 'updated'
 
@@ -30,6 +30,8 @@ type WorkspaceViewState = {
   archivedFilter?: ArchivedFilter
   /** Active exact tag filter; omitted or undefined lists every Session. */
   tagFilter?: string
+  /** Selected Workspace-tab keys; omitted in pre-tabs v5 snapshots and read as empty. */
+  tabSelection?: string[]
 }
 
 type SessionOrderSource = {
@@ -69,6 +71,7 @@ type WorkspaceViewActions = {
   ) => void
   setArchivedFilter: (draft: WorkspaceViewState, filter: ArchivedFilter) => void
   setTagFilter: (draft: WorkspaceViewState, tag: string | undefined) => void
+  setTabSelection: (draft: WorkspaceViewState, keys: readonly string[]) => void
 }
 
 /** Copy read-only projections into the persisted mutable store representation. */
@@ -90,6 +93,7 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
       groupExpansion: {},
       sessionOrderByAccount: {},
       archivedFilter: 'default',
+      tabSelection: [],
     }),
     persist: 'dsh.workspace.view.v5',
     actions: {
@@ -108,6 +112,9 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
         d.sessionOrderByAccount = Object.fromEntries(
           Object.entries(d.sessionOrderByAccount).filter(([key]) => retained.has(key)),
         )
+        if (d.tabSelection !== undefined) {
+          d.tabSelection = d.tabSelection.filter(key => retained.has(key))
+        }
         delete (d as WorkspaceViewState & { sessionUpdatedAtByAccount?: unknown }).sessionUpdatedAtByAccount
       },
       syncSessionOrders: (d, orders) => {
@@ -131,6 +138,9 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
       setTagFilter: (d, tag: string | undefined) => {
         if (tag === undefined) delete d.tagFilter
         else d.tagFilter = tag
+      },
+      setTabSelection: (d, keys: readonly string[]) => {
+        d.tabSelection = [...new Set(keys)]
       },
     },
   })

@@ -90,6 +90,15 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarations('.searchExpanded')?.get('margin-inline')).toBe('0')
   })
 
+  it('wraps Workspace tabs onto additional rows instead of clipping them sideways', () => {
+    const tabs = declarations('.workspaceTabs')
+    expect(tabs?.get('display')).toBe('flex')
+    expect(tabs?.get('flex-wrap')).toBe('wrap')
+    expect(tabs?.get('overflow-x')).toBeUndefined()
+    expect(tabs?.get('overflow-y')).toBeUndefined()
+    expect(declarations('.workspaceTabs::-webkit-scrollbar')).toBeUndefined()
+  })
+
   it('keeps 2px between rows and 4px between workspace groups', () => {
     expect(declarations('.flatList > * + *')?.get('margin-top')).toBe('2px')
     expect(declarations(".searchTree > [role='treeitem'] + [role='treeitem']")?.get('margin-top')).toBe('2px')
