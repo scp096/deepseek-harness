@@ -224,6 +224,7 @@ function sessionMenuActions(ctx: Context) {
   }
   return {
     forkSession: (sessionId: SessionId) => { select('session.fork/fork', sessionId) },
+    forkSummarySession: (sessionId: SessionId) => { select('session.fork-summary/fork-summary', sessionId) },
     requestSessionRename: (sessionId: SessionId, title: string) => { select('session.rename/rename', sessionId, title) },
     copySessionId: async (sessionId: SessionId) => { select('session.id/copy', sessionId); await settled() },
     toggleRead: (sessionId: SessionId) => { select('session.read-state/mark', sessionId) },
@@ -349,7 +350,8 @@ describe('ui-workspace apply', () => {
     expect(b.slots.entries('workspace.toast').map(row => row.options.key)).toEqual([
       'readingFailed',
       'sessionIdCopied', 'sessionIdCopyFailed', 'pinFailed', 'unpinFailed', 'archivedNotOpenable',
-      'defaultWorkspaceFailed', 'shortcutForkFailed', 'createFailed', 'forkRequiresOpen', 'archived', 'stoppedAndArchived',
+      'defaultWorkspaceFailed', 'shortcutForkFailed', 'summaryForkUnavailable', 'summaryForkFailed',
+      'createFailed', 'forkRequiresOpen', 'archived', 'stoppedAndArchived',
       'workspaceSessionsArchived', 'workspaceSessionsActive', 'workspaceSessionsArchiveFailed',
     ])
     for (const registration of b.slots.entries('workspace.toast')) {
@@ -756,6 +758,49 @@ describe('ui-workspace apply', () => {
       expect(b.selectPanel).not.toHaveBeenCalled()
     },
   )
+
+  it('compacts into a summary child and opens that child', async () => {
+    const b = await bench()
+    onTestFinished(() => b.ctx.fiber.dispose())
+    declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
+    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
+    const fork = sessionMenuActions(b.ctx)
+    const toast = faceOf(entry(b.slots, 'shell.overlay', 'workspace.row-toast')) as RowToastInjected
+
+    fork.forkSummarySession(sid('source'))
+    await vi.waitFor(() => { expect(b.fork).toHaveBeenCalledOnce() })
+
+    const [request] = b.fork.mock.calls[0]!
+    const { onCreated, ...payload } = request
+    expect(payload).toEqual({ sessionId: 'source', increaseTitle: true, allowMigration: false, summary: true })
+    expect(onCreated).toBeTypeOf('function')
+    expect(b.retain).not.toHaveBeenCalled()
+    onCreated!(sid('child'))
+    expect(b.retain).toHaveBeenCalledExactlyOnceWith('child', { source: 'mainView', facets: { conversation: true } })
+    expect(b.selectPanel).toHaveBeenCalledExactlyOnceWith(null)
+    expect(toast.hooks.toast.getSnapshot()).toBeNull()
+  })
+
+  it('reports a summary fork the Host cannot compact', async () => {
+    const b = await bench()
+    onTestFinished(() => b.ctx.fiber.dispose())
+    declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
+    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
+    b.fork.mockRejectedValueOnce(new SessionForkError(
+      new RemoteError('session/summary-fork-unavailable', 'nothing to compact', {
+        sessionId: sid('source'), reason: 'no-compactable-history',
+      }),
+      sid('source'),
+    ))
+    const fork = sessionMenuActions(b.ctx)
+    const toast = faceOf(entry(b.slots, 'shell.overlay', 'workspace.row-toast')) as RowToastInjected
+
+    fork.forkSummarySession(sid('source'))
+    await vi.waitFor(() => {
+      expect(toast.hooks.toast.getSnapshot()).toEqual({ kind: 'summaryForkUnavailable', seq: 1 })
+    })
+    expect(b.retain).not.toHaveBeenCalled()
+  })
 
   it('offers to open a source only after the Host refuses migration and never retries the fork', async () => {
     const b = await bench()

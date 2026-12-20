@@ -270,7 +270,7 @@ export class SessionController extends TypertRemoteService {
    * @returns the new Session identity.
    */
   @Remote('fork')
-  fork(request: SessionForkRequest, signal: AbortSignal): Promise<SessionForkValue> {
+  fork(request: SessionForkRequest, signal?: AbortSignal): Promise<SessionForkValue> {
     return this.commands.fork(request, signal)
   }
 

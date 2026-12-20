@@ -61,7 +61,7 @@ export function normalizeSessionTags(tags: readonly string[]): string[] {
   for (const value of tags) {
     const tag = value.trim()
     if (tag === '') throw new WorkspaceInvalidTagError('empty', value)
-    if ([...tag].length > SESSION_TAG_MAX_LENGTH) throw new WorkspaceInvalidTagError('too-long', tag)
+    if (Array.from(tag).length > SESSION_TAG_MAX_LENGTH) throw new WorkspaceInvalidTagError('too-long', tag)
     if (CONTROL_CHARACTER.test(tag)) throw new WorkspaceInvalidTagError('control-character', tag)
     if (normalized.includes(tag)) continue
     if (normalized.length === SESSION_TAGS_MAX_PER_SESSION) {

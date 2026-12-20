@@ -533,7 +533,8 @@ export class SessionManager {
    * preserve it or lower it after an exact cut before the first `turn/start`;
    * only a `side` child records its source, as `parentSessionId`. A child published before Workspace
    * attachment fails is also reconciled into the list.
-   * @param opts - source session, optional exact inclusive boundary seq, permission to start migration, child origin, summary seeding, and cancellation.
+   * @param opts - source session, optional exact inclusive boundary seq,
+   *   permission to start migration, child origin, summary seeding, and cancellation.
    * @returns the fork result (the child session id).
    */
   async fork(

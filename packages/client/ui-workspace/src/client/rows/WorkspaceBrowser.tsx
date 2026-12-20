@@ -1060,37 +1060,37 @@ export function WorkspaceBrowser({
   const selectedTabKeys = useMemo(() => {
     const picked = [...new Set(storedTabSelection.filter(key => availableTabKeys.has(key)))]
     if (picked.length > 0) return picked
-    if (mainSessionId !== undefined) {
-      const currentKey = owningGroupKey(workspaces, mainSessionId)
+    if (currentRowId !== undefined) {
+      const currentKey = owningGroupKey(workspaces, currentRowId)
       if (availableTabKeys.has(currentKey)) return [currentKey]
     }
     return workspaceTabs[0] === undefined ? [] : [workspaceTabs[0].key]
-  }, [availableTabKeys, mainSessionId, storedTabSelection, workspaceTabs, workspaces])
+  }, [availableTabKeys, currentRowId, storedTabSelection, workspaceTabs, workspaces])
   const selectedTabSet = useMemo(() => new Set(selectedTabKeys), [selectedTabKeys])
   const currentTabSync = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (groupBy !== 'workspace-tabs' || mainSessionId === undefined) {
+    if (groupBy !== 'workspace-tabs' || currentRowId === undefined) {
       currentTabSync.current = undefined
       return
     }
-    const syncKey = `${mainSessionId}\0${workspaceReady}`
+    const syncKey = `${currentRowId}\0${workspaceReady}`
     if (currentTabSync.current === syncKey) return
     currentTabSync.current = syncKey
-    const currentKey = owningGroupKey(workspaces, mainSessionId)
+    const currentKey = owningGroupKey(workspaces, currentRowId)
     if (selectedTabSet.has(currentKey)) return
     actions.setTabSelection([...selectedTabKeys, currentKey])
   }, [
-    actions.setTabSelection, groupBy, mainSessionId, selectedTabKeys, selectedTabSet, workspaceReady, workspaces,
+    actions.setTabSelection, groupBy, currentRowId, selectedTabKeys, selectedTabSet, workspaceReady, workspaces,
   ])
-  const selectTab = (key: string): void => { actions.setTabSelection([key]) }
-  const toggleTab = (key: string): void => {
+  const selectTab = useCallback((key: string): void => { actions.setTabSelection([key]) }, [actions.setTabSelection])
+  const toggleTab = useCallback((key: string): void => {
     if (!selectedTabSet.has(key)) {
       actions.setTabSelection([...selectedTabKeys, key])
       return
     }
     if (selectedTabSet.size === 1) return
     actions.setTabSelection(selectedTabKeys.filter(candidate => candidate !== key))
-  }
+  }, [actions.setTabSelection, selectedTabKeys, selectedTabSet])
   const orderState = useMemo(
     () => ({ pinnedSessionIds, archivedSessionIds }),
     [archivedSessionIds, pinnedSessionIds],
@@ -1244,7 +1244,7 @@ export function WorkspaceBrowser({
     setQuery('')
     changeSearchExpanded(false)
     open(sessionId)
-  }, [archivedSessionIds, changeSearchExpanded, notifyArchivedNotOpenable, open])
+  }, [actions.setTabSelection, archivedSessionIds, changeSearchExpanded, groupBy, notifyArchivedNotOpenable, open, workspaces])
   const acknowledgeSessionReveal = useCallback((sessionId: SessionId): void => {
     setRevealSessionId(current => current === sessionId ? undefined : current)
   }, [])

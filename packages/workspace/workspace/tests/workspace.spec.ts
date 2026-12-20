@@ -1541,7 +1541,7 @@ describe('registry-global session tags', () => {
     const workspace = result.registry.list()[0]!
     expect(result.registry.sessionTags).toEqual([])
 
-    await result.registry.setSessionTags(SessionId('first'), ['  bug ', 'urgent'])
+    await result.registry.setSessionTags(brandString<SessionId>('first'), ['  bug ', 'urgent'])
     // Normalization is the registry's: stored tags are trimmed and de-duplicated.
     expect(result.registry.sessionTags).toEqual([{ sessionId: 'first', tags: ['bug', 'urgent'] }])
     expect(storedState(result.pool).sessionTags).toEqual([{ sessionId: 'first', tags: ['bug', 'urgent'] }])
@@ -1550,21 +1550,21 @@ describe('registry-global session tags', () => {
     const changesAfterFirst = result.changes.filter(change => change.table === '').length
 
     // Updating an assignment keeps its registry position.
-    await result.registry.setSessionTags(SessionId('second'), ['later'])
-    await result.registry.setSessionTags(SessionId('first'), ['bug'])
+    await result.registry.setSessionTags(brandString<SessionId>('second'), ['later'])
+    await result.registry.setSessionTags(brandString<SessionId>('first'), ['bug'])
     expect(result.registry.sessionTags).toEqual([
       { sessionId: 'first', tags: ['bug'] },
       { sessionId: 'second', tags: ['later'] },
     ])
 
     // Clearing the last tag removes the entry instead of storing an empty list.
-    await result.registry.setSessionTags(SessionId('first'), [])
+    await result.registry.setSessionTags(brandString<SessionId>('first'), [])
     expect(result.registry.sessionTags).toEqual([{ sessionId: 'second', tags: ['later'] }])
     expect(storedState(result.pool).sessionTags).toEqual([{ sessionId: 'second', tags: ['later'] }])
 
     // A repeated clear neither rewrites the medium nor emits a change.
     const changesAfterClear = result.changes.filter(change => change.table === '').length
-    await result.registry.setSessionTags(SessionId('first'), [])
+    await result.registry.setSessionTags(brandString<SessionId>('first'), [])
     expect(result.changes.filter(change => change.table === '').length).toBe(changesAfterClear)
     expect(changesAfterClear).toBeGreaterThan(changesAfterFirst)
   })
@@ -1572,10 +1572,10 @@ describe('registry-global session tags', () => {
   it('skips an unchanged assignment without writing', async () => {
     const dir = await makeDir('tags-unchanged')
     const result = await harness({ sessions: [header('kept', dir, 100)] })
-    await result.registry.setSessionTags(SessionId('kept'), ['bug', 'urgent'])
+    await result.registry.setSessionTags(brandString<SessionId>('kept'), ['bug', 'urgent'])
     const changesAfterFirst = result.changes.filter(change => change.table === '').length
 
-    await result.registry.setSessionTags(SessionId('kept'), [' bug', 'urgent '])
+    await result.registry.setSessionTags(brandString<SessionId>('kept'), [' bug', 'urgent '])
     expect(result.changes.filter(change => change.table === '').length).toBe(changesAfterFirst)
   })
 
@@ -1583,14 +1583,14 @@ describe('registry-global session tags', () => {
     const dir = await makeDir('tags-rejects')
     const result = await harness({ sessions: [header('known', dir, 100)] })
 
-    await expect(result.registry.setSessionTags(SessionId('ghost'), ['bug']))
+    await expect(result.registry.setSessionTags(brandString<SessionId>('ghost'), ['bug']))
       .rejects.toThrow(/cannot tag session 'ghost'/)
-    await expect(result.registry.setSessionTags(SessionId('known'), ['a'.repeat(33)]))
+    await expect(result.registry.setSessionTags(brandString<SessionId>('known'), ['a'.repeat(33)]))
       .rejects.toMatchObject({ name: 'WorkspaceInvalidTagError', reason: 'too-long' })
-    await expect(result.registry.setSessionTags(SessionId('known'), ['   ']))
+    await expect(result.registry.setSessionTags(brandString<SessionId>('known'), ['   ']))
       .rejects.toMatchObject({ name: 'WorkspaceInvalidTagError', reason: 'empty' })
     const tooMany = Array.from({ length: 11 }, (_, index) => `tag-${index}`)
-    await expect(result.registry.setSessionTags(SessionId('known'), tooMany))
+    await expect(result.registry.setSessionTags(brandString<SessionId>('known'), tooMany))
       .rejects.toMatchObject({ name: 'WorkspaceInvalidTagError', reason: 'too-many' })
     expect(storedState(result.pool).sessionTags).toEqual([])
   })
@@ -1598,7 +1598,7 @@ describe('registry-global session tags', () => {
   it('propagates a persistence-listing failure instead of reporting an unknown session', async () => {
     const result = await harness({ sessions: [] })
     result.list.mockRejectedValueOnce(new Error('persistence backend down'))
-    await expect(result.registry.setSessionTags(SessionId('unlisted'), ['bug']))
+    await expect(result.registry.setSessionTags(brandString<SessionId>('unlisted'), ['bug']))
       .rejects.toThrow(/persistence backend down/)
     expect(storedState(result.pool).sessionTags).toEqual([])
   })
@@ -1606,12 +1606,12 @@ describe('registry-global session tags', () => {
   it('clears an assignment whose session is gone without consulting session persistence', async () => {
     const dir = await makeDir('tags-vanished')
     const result = await harness({ sessions: [header('vanished', dir, 100)] })
-    await result.registry.setSessionTags(SessionId('vanished'), ['bug'])
+    await result.registry.setSessionTags(brandString<SessionId>('vanished'), ['bug'])
     result.setSessions([])
     const listingsBefore = result.list.mock.calls.length
     result.list.mockRejectedValueOnce(new Error('persistence backend down'))
 
-    await expect(result.registry.setSessionTags(SessionId('vanished'), [])).resolves.toBeUndefined()
+    await expect(result.registry.setSessionTags(brandString<SessionId>('vanished'), [])).resolves.toBeUndefined()
     expect(result.registry.sessionTags).toEqual([])
     expect(result.list.mock.calls.length).toBe(listingsBefore)
   })
@@ -1620,7 +1620,7 @@ describe('registry-global session tags', () => {
     const dir = await makeDir('tags-stray')
     const other = await makeDir('tags-elsewhere')
     const result = await harness({ sessions: [header('accounted', dir, 100), header('stray', other, 200)] })
-    await result.registry.setSessionTags(SessionId('stray'), ['loose'])
+    await result.registry.setSessionTags(brandString<SessionId>('stray'), ['loose'])
     expect(result.registry.sessionTags).toEqual([{ sessionId: 'stray', tags: ['loose'] }])
   })
 
@@ -1629,7 +1629,7 @@ describe('registry-global session tags', () => {
     const pool = new MemoryMediaPool()
     const sessions = [header('kept', dir, 100)]
     const first = await harness({ pool, sessions })
-    await first.registry.setSessionTags(SessionId('kept'), ['bug', 'urgent'])
+    await first.registry.setSessionTags(brandString<SessionId>('kept'), ['bug', 'urgent'])
     await first.fiber.dispose()
 
     const second = await harness({ pool, sessions })
@@ -1638,14 +1638,14 @@ describe('registry-global session tags', () => {
 
   it('refuses stored duplicate assignments at open', async () => {
     const dir = await makeDir('tags-duplicate')
-    const pool = storedPool([[WorkspaceId('one'), record(dir, ['kept'])]], {
+    const pool = storedPool([[brandString<WorkspaceId>('one'), record(dir, ['kept'])]], {
       initialized: true,
-      workspaceIds: [WorkspaceId('one')],
+      workspaceIds: [brandString<WorkspaceId>('one')],
       archivedSessionIds: [],
       pinnedSessionIds: [],
       sessionTags: [
-        { sessionId: SessionId('kept'), tags: ['bug'] },
-        { sessionId: SessionId('kept'), tags: ['urgent'] },
+        { sessionId: brandString<SessionId>('kept'), tags: ['bug'] },
+        { sessionId: brandString<SessionId>('kept'), tags: ['urgent'] },
       ],
     })
     await expect(harness({ pool, sessions: [header('kept', dir, 100)] }))

@@ -466,7 +466,7 @@ export class SessionCommandController {
       )
     }
     if (execution.result.kind === 'error') {
-      const text = execution.result.text ?? 'compaction failed'
+      const text = execution.result.text || 'compaction failed'
       if (text === 'Compaction cancelled.') {
         throw new RemoteError('gateway/cancelled', 'summary fork was aborted', {})
       }

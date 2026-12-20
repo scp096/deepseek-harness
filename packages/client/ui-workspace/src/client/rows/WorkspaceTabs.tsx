@@ -5,9 +5,10 @@
  * tab stays selected. The strip wraps onto additional rows when needed, and
  * each clipped label shows its full title in a tooltip.
  */
+import { useCallback, type KeyboardEvent, type MouseEvent } from 'react'
 import {
   Button, IconFolderCloseRegular, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceBrowserProps } from '../contract/slots.ts'
 import css from './WorkspaceBrowser.module.css'
 
@@ -17,6 +18,47 @@ export interface WorkspaceTab {
   readonly key: string
   /** Display label; the Ungrouped label arrives localized. */
   readonly label: string
+}
+
+/** One tab button: a plain click selects it and a modified click toggles it. */
+function WorkspaceTabButton({ tab, active, onSelect, onToggle, t }: {
+  tab: WorkspaceTab
+  active: boolean
+  onSelect: (key: string) => void
+  onToggle: (key: string) => void
+  t: WorkspaceBrowserProps['t']
+}) {
+  const select = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
+    if (event.shiftKey) onToggle(tab.key)
+    else onSelect(tab.key)
+  }, [onSelect, onToggle, tab.key])
+  const toggle = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault()
+    onToggle(tab.key)
+  }, [onToggle, tab.key])
+  const toggleWithKeyboard = useCallback((event: KeyboardEvent<HTMLButtonElement>): void => {
+    if (!event.shiftKey || (event.key !== 'Enter' && event.key !== ' ')) return
+    event.preventDefault()
+    onToggle(tab.key)
+  }, [onToggle, tab.key])
+  return (
+    <Tooltip label={tab.label} side="bottom" delayMs={500} onlyWhenClipped portal>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={<IconFolderCloseRegular size={14} />}
+        className={css.workspaceTab}
+        data-workspace-tab={tab.key}
+        aria-pressed={active}
+        aria-description={t('tabs.hint')}
+        onClick={select}
+        onContextMenu={toggle}
+        onKeyDown={toggleWithKeyboard}
+      >
+        <span className={css.workspaceTabLabel}>{tab.label}</span>
+      </Button>
+    </Tooltip>
+  )
 }
 
 /**
@@ -38,37 +80,16 @@ export function WorkspaceTabs({ tabs, selected, onSelect, onToggle, t }: {
   return (
     <div className={css.workspaceTabsBar} role="group" aria-label={t('groupBy.workspaceTabs')}>
       <div className={css.workspaceTabs}>
-        {tabs.map((tab) => {
-          const active = selected.has(tab.key)
-          return (
-            <Tooltip key={tab.key} label={tab.label} side="bottom" delayMs={500} onlyWhenClipped portal>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<IconFolderCloseRegular size={14} />}
-                className={css.workspaceTab}
-                data-workspace-tab={tab.key}
-                aria-pressed={active}
-                aria-description={t('tabs.hint')}
-                onClick={(event) => {
-                  if (event.shiftKey) onToggle(tab.key)
-                  else onSelect(tab.key)
-                }}
-                onContextMenu={(event) => {
-                  event.preventDefault()
-                  onToggle(tab.key)
-                }}
-                onKeyDown={(event) => {
-                  if (!event.shiftKey || (event.key !== 'Enter' && event.key !== ' ')) return
-                  event.preventDefault()
-                  onToggle(tab.key)
-                }}
-              >
-                <span className={css.workspaceTabLabel}>{tab.label}</span>
-              </Button>
-            </Tooltip>
-          )
-        })}
+        {tabs.map(tab => (
+          <WorkspaceTabButton
+            key={tab.key}
+            tab={tab}
+            active={selected.has(tab.key)}
+            onSelect={onSelect}
+            onToggle={onToggle}
+            t={t}
+          />
+        ))}
       </div>
     </div>
   )

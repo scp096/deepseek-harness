@@ -18,11 +18,11 @@ import { createWorkspaceViewStore } from '../src/client/stores.ts'
 type SearchArgs = Parameters<typeof deriveSearchResults>
 /** Sidebar search as the component runs it: build the list's index, then search it. */
 function searchResults(
-  sessions: SearchArgs[0], workspaces: SearchArgs[1], query: string, archivedIds: SearchArgs[3],
-  archivedFilter: SearchArgs[4], statuses: SearchArgs[5], content: SearchArgs[6], limit: number,
+  sessions: SearchArgs[0], workspaces: SearchArgs[1], query: string, rowState: SearchArgs[3],
+  statuses: SearchArgs[4], content: SearchArgs[5], limit: number,
 ): ReturnType<typeof deriveSearchResults> {
-  const index = sessionSearchIndex(sessions, workspaces, archivedIds, archivedFilter)
-  return deriveSearchResults(sessions, workspaces, query, archivedIds, archivedFilter, statuses, content, limit, index)
+  const index = sessionSearchIndex(sessions, workspaces, rowState.archivedSessionIds, rowState.archivedFilter)
+  return deriveSearchResults(sessions, workspaces, query, rowState, statuses, content, limit, index)
 }
 
 const sid = (id: string) => id as SessionId
@@ -102,10 +102,14 @@ const rowState = (options: {
   pinned?: readonly string[]
   archived?: readonly string[]
   archivedFilter?: ArchivedFilter
+  tags?: Readonly<Record<string, readonly string[]>>
+  tagFilter?: string
 } = {}) => ({
   pinnedSessionIds: (options.pinned ?? []).map(sid),
   archivedSessionIds: (options.archived ?? []).map(sid),
   archivedFilter: options.archivedFilter ?? 'default' as const,
+  sessionTags: Object.entries(options.tags ?? {}).map(([sessionId, tags]) => ({ sessionId: sid(sessionId), tags })),
+  ...(options.tagFilter === undefined ? {} : { tagFilter: options.tagFilter }),
 })
 const noRows = rowState()
 
@@ -373,7 +377,7 @@ describe('deriveGroups', () => {
     const other = { ...summary('other', 4), title: 'Unrelated' }
     const sessions = list(newer, older, other)
     const search = (query: string) => searchResults(
-      sessions, [workspace('first', ['newer', 'older', 'other'])], query, noArchive, 'default',
+      sessions, [workspace('first', ['newer', 'older', 'other'])], query, noRows,
       noAttention, { items: [], hasMore: false }, 10,
     ).items.map(item => item.id)
     expect(search('sync')).toEqual([older.id, newer.id])
@@ -396,7 +400,7 @@ describe('deriveGroups', () => {
     expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, statuses)
       .find(node => node.id === done.id)!.completed).toBe(true)
     const search = searchResults(
-      sessions, [workspace('first', ['done', 'plain'])], 'done', noArchive, 'default',
+      sessions, [workspace('first', ['done', 'plain'])], 'done', noRows,
       statuses, { items: [], hasMore: false }, 10,
     )
     expect(search.items[0]?.completed).toBe(true)
@@ -410,7 +414,7 @@ describe('deriveGroups', () => {
     })]])
     const rows = deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, statuses)
     expect(rows[0]).toMatchObject({ completed: unread, failed: unread })
-    const search = searchResults(sessions, [], 'failed', noArchive, 'default', statuses, { items: [], hasMore: false }, 10)
+    const search = searchResults(sessions, [], 'failed', noRows, statuses, { items: [], hasMore: false }, 10)
     expect(search.items[0]).toMatchObject({ completed: unread, failed: unread })
   })
 
@@ -454,7 +458,7 @@ describe('deriveGroups', () => {
       [parent.id, 1], [fork.id, 1],
     ])
     expect(searchResults(
-      sessions, [workspace('first', ['parent', 'fork'])], 'parent', noArchive, 'default',
+      sessions, [workspace('first', ['parent', 'fork'])], 'parent', noRows,
       noAttention, { items: [], hasMore: false }, 10,
     ).items[0]).toMatchObject({ id: parent.id, runningSubagentCount: 1 })
   })
@@ -469,7 +473,7 @@ describe('deriveGroups', () => {
     expect(groups[0]!.sessionCount).toBe(1)
     expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, noAttention)
       .map(node => node.id)).toEqual([source.id])
-    expect(searchResults(sessions, [], 'source', noArchive, 'default', noAttention, { items: [], hasMore: false }, 10)
+    expect(searchResults(sessions, [], 'source', noRows, noAttention, { items: [], hasMore: false }, 10)
       .items.map(item => item.id)).toEqual([source.id])
   })
 
@@ -492,7 +496,7 @@ describe('deriveGroups', () => {
     const counts = (snapshot: SessionStatusSnapshot) => [
       deriveGroups(sessions, [workspace('first', ['parent'])], noRows, snapshot, view(['first']))[0]!.sessions[0]!.runningSubagentCount,
       deriveFlat(sessions, [parent.id], noRows, snapshot)[0]!.runningSubagentCount,
-      searchResults(sessions, [], 'parent', noArchive, 'default', snapshot, { items: [], hasMore: false }, 10).items[0]!.runningSubagentCount,
+      searchResults(sessions, [], 'parent', noRows, snapshot, { items: [], hasMore: false }, 10).items[0]!.runningSubagentCount,
     ]
     expect(counts(statuses)).toEqual([1, 1, 1])
     statuses.set(child.id, status(undefined, { running: false }))
@@ -710,8 +714,7 @@ describe('deriveSearchResults archive filtering', () => {
       list(hit, gone),
       [],
       'needle',
-      archived('gone'),
-      'default',
+      rowState({ archived: ['gone'] }),
       noAttention,
       { items: [{ sessionId: gone.id, snippet: 'needle body' }], hasMore: false },
       10,
@@ -723,7 +726,7 @@ describe('deriveSearchResults archive filtering', () => {
     const gone = summary('gone', 1)
     gone.title = gone.displayTitle = 'Needle archived'
     const result = searchResults(
-      list(gone), [], 'needle', archived('gone'), 'show', noAttention, { items: [], hasMore: false }, 10,
+      list(gone), [], 'needle', rowState({ archived: ['gone'], archivedFilter: 'show' }), noAttention, { items: [], hasMore: false }, 10,
     )
     expect(result.items.map(item => [item.id, item.archived])).toEqual([[gone.id, true]])
   })
@@ -734,9 +737,86 @@ describe('deriveSearchResults archive filtering', () => {
     const gone = summary('gone', 1)
     gone.title = gone.displayTitle = 'Needle archived'
     const result = searchResults(
-      list(hit, gone), [], 'needle', archived('gone'), 'only', noAttention, { items: [], hasMore: false }, 10,
+      list(hit, gone), [], 'needle', rowState({ archived: ['gone'], archivedFilter: 'only' }), noAttention, { items: [], hasMore: false }, 10,
     )
     expect(result.items.map(item => [item.id, item.archived])).toEqual([[gone.id, true]])
+  })
+})
+
+describe('tag filter', () => {
+  const tagged = () => {
+    const first = summary('first', 3)
+    first.title = first.displayTitle = 'Needle first'
+    const second = summary('second', 2)
+    second.title = second.displayTitle = 'Needle second'
+    const untagged = summary('untagged', 1)
+    untagged.title = untagged.displayTitle = 'Needle untagged'
+    return { first, second, untagged }
+  }
+
+  it('keeps only matching rows in grouped and flat lists and drops empty groups', () => {
+    const { first, second, untagged } = tagged()
+    const sessions = list(first, second, untagged)
+    const state = rowState({ tags: { first: ['bug'], second: ['bug', 'urgent'] }, tagFilter: 'bug' })
+    const groups = deriveGroups(
+      sessions,
+      [workspace('alpha', ['first', 'untagged']), workspace('beta', ['second'])],
+      state,
+      noAttention,
+      view(['alpha', 'beta']),
+    )
+    expect(groups.map(group => [group.key, group.sessions.map(row => row.id)])).toEqual([
+      ['alpha', [first.id]],
+      ['beta', [second.id]],
+    ])
+    // The assignment itself rides the node for the hover card.
+    expect(groups[1]!.sessions[0]!.tags).toEqual(['bug', 'urgent'])
+    expect(deriveFlat(sessions, sessions.ids, state, noAttention).map(row => row.id))
+      .toEqual([first.id, second.id])
+  })
+
+  it('keeps the selected New Session row visible under a tag filter', () => {
+    const blank = { ...summary('blank', 0), blank: true }
+    const { first } = tagged()
+    const sessions = withMain(list(first, blank), blank.id)
+    const state = rowState({ tags: { first: ['bug'] }, tagFilter: 'bug' })
+    expect(deriveFlat(sessions, [blank.id, first.id], state, noAttention).map(row => row.id))
+      .toEqual([blank.id, first.id])
+  })
+
+  it('hides a Workspace whose members all lack the tag', () => {
+    const { first, untagged } = tagged()
+    const groups = deriveGroups(
+      list(first, untagged),
+      [workspace('alpha', ['first']), workspace('beta', ['untagged'])],
+      rowState({ tags: { first: ['bug'] }, tagFilter: 'bug' }),
+      noAttention,
+      view(['alpha', 'beta']),
+    )
+    expect(groups.map(group => group.key)).toEqual(['alpha'])
+  })
+
+  it('follows the tag filter in search results', () => {
+    const { first, second, untagged } = tagged()
+    const result = searchResults(
+      list(first, second, untagged),
+      [],
+      'needle',
+      rowState({ tags: { first: ['bug'], second: ['bug'] }, tagFilter: 'bug' }),
+      noAttention,
+      { items: [], hasMore: false },
+      10,
+    )
+    expect(result.items.map(item => item.id)).toEqual([first.id, second.id])
+    expect(result.items[0]!.tags).toEqual(['bug'])
+  })
+
+  it('lists nothing when no Session carries the filter', () => {
+    const { first } = tagged()
+    const state = rowState({ tags: { first: ['bug'] }, tagFilter: 'missing' })
+    expect(deriveFlat(list(first), [first.id], state, noAttention)).toEqual([])
+    expect(deriveGroups(list(first), [workspace('alpha', ['first'])], state, noAttention, view(['alpha'])))
+      .toEqual([])
   })
 })
 
@@ -750,8 +830,7 @@ describe('deriveSearchResults branch marks', () => {
       branchedList([source, branch], branch.id, { sourceSessionId: source.id }),
       [workspace('first', ['shared', 'my-branch'])],
       'needle',
-      noArchive,
-      'default',
+      noRows,
       noAttention,
       { items: [], hasMore: false },
       10,
@@ -792,8 +871,7 @@ describe('deriveSearchResults', () => {
         workspace('duplicate-owner', ['title-hit'], 'Ignored duplicate owner'),
       ],
       ' NEEDLE ',
-      noArchive,
-      'default',
+      noRows,
       new Map([[titleHit.id, status({
         key: 'question:1', kind: 'plan-review', sessionId: titleHit.id,
       } as SessionPendingInteraction)]]),
@@ -819,7 +897,7 @@ describe('deriveSearchResults', () => {
           runningSubagentCount: 0,
           pendingInteraction: 'plan-review',
           completed: false, failed: false,
-          archived: false,
+          archived: false, tags: [],
           snippet: 'title session body excerpt',
         },
         {
@@ -829,7 +907,7 @@ describe('deriveSearchResults', () => {
           running: false,
           runningSubagentCount: 0,
           completed: false, failed: false,
-          archived: false,
+          archived: false, tags: [],
         },
         {
           id: contentHit.id,
@@ -838,7 +916,7 @@ describe('deriveSearchResults', () => {
           running: false,
           runningSubagentCount: 0,
           completed: false, failed: false,
-          archived: false,
+          archived: false, tags: [],
           snippet: 'body needle excerpt',
         },
       ],
@@ -852,7 +930,7 @@ describe('deriveSearchResults', () => {
     const other = summary('b7e0d4aa-session', 1)
     other.title = other.displayTitle = 'Another title'
     const result = searchResults(
-      list(idHit, other), [], '9A2C71', noArchive, 'default', noAttention, { items: [], hasMore: false }, 10,
+      list(idHit, other), [], '9A2C71', noRows, noAttention, { items: [], hasMore: false }, 10,
     )
     expect(result.items.map(item => [item.id, item.title])).toEqual([[idHit.id, 'Ordinary title']])
   })
@@ -867,8 +945,7 @@ describe('deriveSearchResults', () => {
       sessions,
       [workspace('first', ['opaque-current', 'new session stale'])],
       'new session',
-      noArchive,
-      'default',
+      noRows,
       noAttention,
       {
         items: [
@@ -892,8 +969,7 @@ describe('deriveSearchResults', () => {
       list(...rows),
       [],
       'needle',
-      noArchive,
-      'default',
+      noRows,
       noAttention,
       { items: [], hasMore: false },
       3,
@@ -905,15 +981,14 @@ describe('deriveSearchResults', () => {
       list(summary('body', 1)),
       [],
       'needle',
-      noArchive,
-      'default',
+      noRows,
       noAttention,
       { items: [{ sessionId: sid('body'), snippet: 'needle' }], hasMore: true },
       3,
     )
     expect(backendMore.items).toHaveLength(1)
     expect(backendMore.hasMore).toBe(true)
-    expect(searchResults(list(), [], '  ', noArchive, 'default', noAttention, { items: [], hasMore: true }, 3))
+    expect(searchResults(list(), [], '  ', noRows, noAttention, { items: [], hasMore: true }, 3))
       .toEqual({ items: [], hasMore: false })
   })
 })

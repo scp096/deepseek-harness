@@ -371,7 +371,8 @@ describe('WorkspaceController commands', () => {
   it('replaces Session tags through the registry and maps invalid requests', async () => {
     const { controller, ctx, root } = await harness()
     const created = await controller.create({ path: stageDir(root, 'tags') })
-    const session = ctx.sessions.create(SessionId('tag-me'), {
+    const session = await createLiveSession(ctx, {
+      id: brandString<SessionId>('tag-me'),
       meta: { cwd: created.workspace.path },
     })
 
@@ -381,7 +382,7 @@ describe('WorkspaceController commands', () => {
       .resolves.toEqual({ sessionTags: [] })
 
     // An unknown Session is not found; an invalid tag is a caller error.
-    await expect(controller.setSessionTags({ sessionId: SessionId('unknown'), tags: ['bug'] }))
+    await expect(controller.setSessionTags({ sessionId: brandString<SessionId>('unknown'), tags: ['bug'] }))
       .rejects.toMatchObject({ code: 'session/not-found' })
     await expect(controller.setSessionTags({ sessionId: session.id, tags: ['a'.repeat(40)] }))
       .rejects.toMatchObject({ code: 'gateway/bad-request' })

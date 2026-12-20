@@ -12,7 +12,7 @@ import { SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 
 /**
- * Durable provenance of one handoff message: the Session whose compaction
+ * Durable source identity of one handoff message: the Session whose compaction
  * produced the checkpoint and the compaction transaction that wrote it.
  */
 export interface SessionHandoffSource {
@@ -60,7 +60,7 @@ export function handoffContent(summary: readonly ContentBlock[]): ContentBlock[]
  * rejects. A turn, rather than a bare message, keeps the Session out of the
  * blank state that lets a new conversation reuse it.
  * @param input.summary - checkpoint blocks from the source Session's compaction.
- * @param input.source - durable provenance of the source Session and transaction.
+ * @param input.source - Session and compaction transaction recorded on the message.
  * @param input.time - event time recorded on every event in this synthetic turn.
  * @returns contiguous seed events from seq 0.
  */
@@ -71,7 +71,7 @@ export function buildHandoffSeed(input: {
 }): SessionEvent[] {
   const events: SessionEvent[] = []
   const add = (event: HandoffEventInput): void => {
-    events.push({ ...event, seq: SessionSeq(events.length), time: input.time } as SessionEvent)
+    events.push({ ...event, seq: SessionSeq(events.length), time: input.time })
   }
   add({ type: 'turn/start', data: { turn: 1 } })
   add({ type: 'step/start', data: { turn: 1, step: 1 } })

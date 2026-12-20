@@ -20,7 +20,7 @@ function bench() {
   ctx.provide('locale', locale)
   locale.register('workspace', { en, zh }); locale.setLocale('en')
   const list = createSnapshotStore<WorkspaceSnapshot>({
-    items: [], pinnedSessionIds: [], archivedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+    items: [], pinnedSessionIds: [], archivedSessionIds: [], sessionTags: [], state: 'idle', phase: 'ready', error: null,
   })
   ctx.provide('workspaces', { list } as never)
   const status = provideSessionStatus(ctx)
@@ -31,8 +31,11 @@ function bench() {
     return source
   }
   ctx.provide('remoteAccess', { source: (_kind: string, _id: string, action: string) => access(action) } as never)
-  const actions = { pinSession: vi.fn(), unpinSession: vi.fn(), archiveSession: vi.fn(), unarchiveSession: vi.fn(),
-    forkSession: vi.fn(), requestSessionRename: vi.fn(), copySessionId: vi.fn(async () => {}), markSession: vi.fn() }
+  const actions = {
+    pinSession: vi.fn(), unpinSession: vi.fn(), archiveSession: vi.fn(), unarchiveSession: vi.fn(),
+    forkSession: vi.fn(), requestSessionRename: vi.fn(), requestSessionTags: vi.fn(),
+    copySessionId: vi.fn(async () => {}), markSession: vi.fn(),
+  }
   const fiber = ctx.plugin({ apply: (plugin: Context) => { registerSessionMenus(plugin, actions) } })
   const target = { kind: 'session' as const, value: { sessionId: brandString<SessionId>('background'), displayTitle: 'Background' } }
   const open = () => registry.resolve(target)
@@ -50,6 +53,8 @@ it('preserves built-in order, groups, icons, command identities, and captured ac
     ['session.rename/rename', 'Rename', true, 'session.rename', undefined, undefined],
     ['session.read-state/mark', 'Mark as unread', true, 'session.toggleRead', undefined, undefined],
     ['session.fork/fork', 'Fork session', true, 'session.fork', undefined, undefined],
+    ['session.fork-summary/fork-summary', 'Compact and continue in a new chat', true, undefined, undefined, undefined],
+    ['session.tags/tags', 'Edit tags…', true, undefined, undefined, undefined],
     ['session.id/copy', 'Copy Session ID', true, undefined, true, undefined],
     ['session.archive/archive', 'Archive session', true, 'session.archive', true, true],
   ])
@@ -59,7 +64,9 @@ it('preserves built-in order, groups, icons, command identities, and captured ac
   expect(b.actions.requestSessionRename).toHaveBeenCalledWith('background', 'Background')
   expect(b.actions.markSession).toHaveBeenCalledWith('background', true)
   expect(b.actions.forkSession).toHaveBeenCalledWith('background')
+  expect(b.actions.forkSession).toHaveBeenCalledWith('background', 'summary')
   expect(b.actions.copySessionId).toHaveBeenCalledWith('background')
+  expect(b.actions.requestSessionTags).toHaveBeenCalledWith('background', 'Background')
   expect(b.actions.archiveSession).toHaveBeenCalledWith('background')
   const unpin = b.open()
   b.list.set({ ...b.list.getSnapshot(), pinnedSessionIds: [b.target.value.sessionId] })
@@ -84,6 +91,7 @@ it('reacts to permission and locale updates, prevents withdrawn actions, and dis
   b.access('session/fork').set(false)
   b.access('workspace/archiveSession').set(false)
   b.access('workspace/pinSession').set(false)
+  b.access('workspace/setSessionTags').set(false)
   b.access('sessionStatus/mark').set(false)
   expect(menu.source.getSnapshot().map(item => item.id)).toEqual(['session.id/copy'])
   menu.select('session.rename/rename')

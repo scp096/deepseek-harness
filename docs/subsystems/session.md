@@ -1224,13 +1224,15 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('rename') rename(request: SessionRenameRequest): Promise<SessionRenameValue>
 
 /**
- * Fork one cold-readable exact event prefix into a new Session. An omitted
+ * Fork one cold-readable exact event prefix into a new Session, or compact
+ * the source and seed the child with only that checkpoint. An omitted
  * boundary selects the latest completed-turn prefix; an open cut receives
  * synthetic fork closers.
- * @param request - source Session, optional exact inclusive event boundary, migration preflight choice, and child origin.
+ * @param request - source Session, optional exact inclusive event boundary, seed mode, migration preflight choice, and child origin.
+ * @param signal - caller lifetime forwarded to summary-mode compaction and creation.
  * @returns the new Session identity.
  */
-@Remote('fork') fork(request: SessionForkRequest): Promise<SessionForkValue>
+@Remote('fork') fork(request: SessionForkRequest, signal?: AbortSignal): Promise<SessionForkValue>
 
 /**
  * Admit one prompt after explicitly resuming its Session.

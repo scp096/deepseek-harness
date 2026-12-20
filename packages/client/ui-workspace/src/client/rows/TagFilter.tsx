@@ -4,9 +4,31 @@
  * picking the active chip clears the filter, so the bar itself is the whole
  * filter control and needs no second clear affordance.
  */
+import { useCallback } from 'react'
 import { Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceBrowserProps } from '../contract/slots.ts'
 import css from './WorkspaceBrowser.module.css'
+
+/** One filter chip: selecting it applies its tag, or clears the active filter. */
+function TagFilterChip({ tag, active, onPickTag, t }: {
+  tag: string
+  active: boolean
+  onPickTag: (tag: string | undefined) => void
+  t: WorkspaceBrowserProps['t']
+}) {
+  const pick = useCallback((): void => { onPickTag(active ? undefined : tag) }, [active, onPickTag, tag])
+  return (
+    <Pill
+      className={css.tagFilterChip}
+      active={active}
+      aria-pressed={active}
+      title={active ? t('tags.filter.clear') : undefined}
+      onClick={pick}
+    >
+      <span className={css.tagFilterChipText}>{tag}</span>
+    </Pill>
+  )
+}
 
 /**
  * Render the tag filter chips.
@@ -26,16 +48,7 @@ export function TagFilterBar({ tags, activeTag, onPickTag, t }: {
     <div className={css.tagFilterBar} role="toolbar" aria-label={t('tags.filter.label')}>
       <div className={css.tagFilterChips}>
         {tags.map(tag => (
-          <Pill
-            key={tag}
-            className={css.tagFilterChip}
-            active={tag === activeTag}
-            aria-pressed={tag === activeTag}
-            title={tag === activeTag ? t('tags.filter.clear') : undefined}
-            onClick={() => { onPickTag(tag === activeTag ? undefined : tag) }}
-          >
-            <span className={css.tagFilterChipText}>{tag}</span>
-          </Pill>
+          <TagFilterChip key={tag} tag={tag} active={tag === activeTag} onPickTag={onPickTag} t={t} />
         ))}
       </div>
     </div>

@@ -59,6 +59,7 @@ export async function apply(ctx: Context): Promise<void> {
       workspaceIds: [workspaceId, emptyId],
       archivedSessionIds: [SessionId('list-archived')],
       pinnedSessionIds: [],
+      sessionTags: [],
     })
   } finally {
     await domain.close()

@@ -27,20 +27,20 @@ id: 2026-12-11-session-handoff-source
 baseline: false
 changes:
   - root: "event:agent/inbox/spliced"
-    previous: "2026-10-27-retry-control-input"
-    after: "e82f597759a35cf272c82a496d77c60d2cd145e61ec64e13e046d41eb1fc4dd1"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "7ca1eb12323d68e3932373fe5dc114d1684b0a7cc21c82aa0b5d0f908a5955a3"
     decision: same-version
   - root: "event:developer/message"
-    previous: "2026-10-27-retry-control-input"
-    after: "f3133d766fd0a1333b5bcc322487329bf4a06d778fee56e4155cdcfd3e822e0f"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "f610d113f8234732ecdb9081549a7dc927181cc737bf1b2cd7496f1c2bcf2c73"
     decision: same-version
   - root: "event:session/title-llm-request"
-    previous: "2026-10-27-retry-control-input"
-    after: "b2046d6956da6b0d8e08efc67fe1a45c2debf3863a081208def09b12aadefc55"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "4b880ac808089c51aa862ef8b3401ae1c26bdfb70ec31756d688e07eef7a0274"
     decision: same-version
   - root: "event:user/message"
-    previous: "2026-10-27-retry-control-input"
-    after: "f0078dbebe9da4613b558095526cd986b8383a85949c29a94226656eb6199e7f"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "e87726dfd9e9f83b0b7baa6c8240ff7607d460c05b852c87f2bd51a89ff128b8"
     decision: same-version
 ```
 
@@ -52,7 +52,7 @@ changes:
 <a id="verification"></a>
 ## 验证
 
-pnpm exec vitest run packages/api/session-controller/tests/session-fork.host.spec.ts：27 个测试通过，覆盖摘要分叉、已存储 handoff 消息的 JSONL 回读、以及无可压缩历史时的拒绝。pnpm run typecheck：5 个 gate 通过。
+pnpm exec vitest run packages/api/session-controller/tests/session-fork.host.spec.ts：34 个测试通过，覆盖摘要分叉、已存储 handoff 来源的回读、隔离作用域压缩分派，以及无可压缩历史时的拒绝。pnpm run typecheck：5 个 gate 通过。
 
 <a id="dev-note"></a>
 ## 开发备注

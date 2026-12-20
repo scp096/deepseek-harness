@@ -4,7 +4,7 @@
  * assignment the dialog saves; suggestions are the tags other Sessions
  * already use, so a filter stays coherent without a separate tag registry.
  */
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Button, Modal, Pill, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   SessionTagDialogInjected, SessionTagDialogProps, SessionTagRequest,
@@ -22,7 +22,7 @@ const CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/gu
 
 /** Code-point length, matching the Host's bound rather than UTF-16 units. */
 function codePointLength(value: string): number {
-  return [...value].length
+  return Array.from(value).length
 }
 
 /**
@@ -47,6 +47,18 @@ export function SessionTagDialog({
   )
 }
 
+/** One suggested tag the reader can add with one click. */
+function SuggestionPill({ tag, disabled, onAdd }: {
+  tag: string
+  disabled: boolean
+  onAdd: (tag: string) => void
+}) {
+  const add = useCallback((): void => { onAdd(tag) }, [onAdd, tag])
+  return (
+    <Pill className={css.tagSuggestion} disabled={disabled} onClick={add}>{tag}</Pill>
+  )
+}
+
 /** One request's dialog: the draft seeds from the request on mount; in-flight and error state die with it. */
 function TagForm({ request, setSessionTags, onSettle, t }: {
   request: SessionTagRequest
@@ -60,11 +72,11 @@ function TagForm({ request, setSessionTags, onSettle, t }: {
   const [error, setError] = useState<string | null>(null)
   const composing = useRef(false)
   const full = draft.length >= TAGS_MAX_PER_SESSION
-  const close = () => {
+  const close = useCallback((): void => {
     if (saving) return
     onSettle()
-  }
-  const add = (raw: string): void => {
+  }, [onSettle, saving])
+  const add = useCallback((raw: string): void => {
     const tag = raw.replace(CONTROL_CHARACTER, '').trim()
     if (tag === '') return
     if (codePointLength(tag) > TAG_MAX_LENGTH) {
@@ -82,7 +94,7 @@ function TagForm({ request, setSessionTags, onSettle, t }: {
     setDraft([...draft, tag])
     setTyped('')
     setError(null)
-  }
+  }, [draft, t])
   const remove = (tag: string): void => {
     setDraft(draft.filter(candidate => candidate !== tag))
     setError(null)
@@ -91,7 +103,7 @@ function TagForm({ request, setSessionTags, onSettle, t }: {
     for (const part of typed.split(TAG_SEPARATOR)) add(part)
     setTyped('')
   }
-  const save = () => {
+  const save = useCallback((): void => {
     if (saving) return
     setSaving(true)
     setError(null)
@@ -102,7 +114,7 @@ function TagForm({ request, setSessionTags, onSettle, t }: {
       setSaving(false)
       setError(t('tags.saveFailed'))
     })
-  }
+  }, [draft, onSettle, request.sessionId, saving, setSessionTags, t])
   const suggestions = request.knownTags.filter(tag => !draft.includes(tag))
   return (
     <Modal
@@ -174,14 +186,7 @@ function TagForm({ request, setSessionTags, onSettle, t }: {
             <div className={css.tagSuggestionsLabel}>{t('tags.suggestions')}</div>
             <div className={css.tagSuggestionsList}>
               {suggestions.map(tag => (
-                <Pill
-                  key={tag}
-                  className={css.tagSuggestion}
-                  disabled={saving || full}
-                  onClick={() => { add(tag) }}
-                >
-                  {tag}
-                </Pill>
+                <SuggestionPill key={tag} tag={tag} disabled={saving || full} onAdd={add} />
               ))}
             </div>
           </div>
