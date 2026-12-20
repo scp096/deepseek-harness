@@ -643,6 +643,50 @@ describe('WorkspaceBrowser', () => {
     expect(screen.getByText('beta-s')).toBeTruthy()
   })
 
+  it('keeps a selected empty Workspace section operable in tabs mode', () => {
+    const startSession = vi.fn()
+    const b = mount({
+      useSessions: hook(sessionState([summary('alpha-s', 1)])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['alpha-s']), workspace('empty', [])])),
+      startSession,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '工作区标签页' }))
+    fireEvent.click(screen.getByRole('button', { name: 'empty' }))
+
+    // The selected tab keeps its section row instead of falling into the
+    // global empty list, so the Workspace stays an operation target.
+    expect(b.store.getSnapshot().tabSelection).toEqual(['empty'])
+    expect(screen.queryByText('暂无会话')).toBeNull()
+    const menu = screen.getByRole('button', { name: '工作区“empty”的操作' })
+    expect(menu.closest('[role="treeitem"]')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '在“empty”中新建会话' }))
+    expect(startSession).toHaveBeenCalledWith('empty')
+  })
+
+  it('keeps a selected tab row when an active tag filter hides its Sessions', () => {
+    mount({
+      useSessions: hook(sessionState([summary('alpha-s', 2), summary('beta-s', 1)])),
+      useWorkspaces: hook(workspaceState(
+        [workspace('alpha', ['alpha-s']), workspace('beta', ['beta-s'])],
+        [],
+        [],
+        [{ sessionId: sid('alpha-s'), tags: ['Bug'] }],
+      )),
+    })
+    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '工作区标签页' }))
+    fireEvent.click(screen.getByRole('button', { name: 'beta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bug' }))
+
+    // The filter hides beta's only Session but its selected section row stays
+    // operable instead of collapsing into the empty-list placeholder.
+    expect(screen.queryByText('beta-s')).toBeNull()
+    expect(screen.queryByText('暂无会话')).toBeNull()
+    expect(screen.getByRole('button', { name: '在“beta”中新建会话' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '工作区“beta”的操作' })).toBeTruthy()
+  })
+
   it('selects the matching Workspace tab when a search result opens', () => {
     const open = vi.fn()
     const b = mount({

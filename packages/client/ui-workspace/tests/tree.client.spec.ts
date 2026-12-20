@@ -796,6 +796,26 @@ describe('tag filter', () => {
     expect(groups.map(group => group.key)).toEqual(['alpha'])
   })
 
+  it('keeps a pinned group row when a filter hides every Session in it', () => {
+    const { first } = tagged()
+    const state = rowState({ tags: { first: ['bug'] }, tagFilter: 'missing' })
+    const groups = deriveGroups(
+      list(first), [workspace('alpha', ['first'])], state, noAttention,
+      { expandedGroups: ['alpha'], keepEmptyGroups: new Set(['alpha']) },
+    )
+    expect(groups.map(group => [group.key, group.sessionCount])).toEqual([['alpha', 0]])
+  })
+
+  it('keeps a pinned ungrouped row when a filter hides every loose Session', () => {
+    const { first } = tagged()
+    const state = rowState({ tags: { first: ['bug'] }, tagFilter: 'missing' })
+    const groups = deriveGroups(
+      list(first), [], state, noAttention,
+      { expandedGroups: [UNGROUPED_KEY], keepEmptyGroups: new Set([UNGROUPED_KEY]) },
+    )
+    expect(groups.map(group => [group.key, group.sessionCount])).toEqual([[UNGROUPED_KEY, 0]])
+  })
+
   it('follows the tag filter in search results', () => {
     const { first, second, untagged } = tagged()
     const result = searchResults(

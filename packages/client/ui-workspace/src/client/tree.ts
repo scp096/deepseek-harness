@@ -138,6 +138,8 @@ export interface TreeView {
   expandedGroups: readonly string[]
   /** Browser-local order for Sessions without a backing Workspace account. */
   ungroupedOrder?: readonly string[]
+  /** Group keys that keep their section row even when a filter hides every Session in them. */
+  keepEmptyGroups?: ReadonlySet<string>
 }
 
 interface Group {
@@ -390,6 +392,7 @@ function groupByWorkspace(
   archivedFilter: ArchivedFilter,
   tagged: ReadonlySet<SessionId> | undefined,
   ungroupedOrder: readonly string[] | undefined,
+  keepEmptyGroups: ReadonlySet<string> | undefined,
 ): Group[] {
   const current = currentRowSessionId(list)
   const groups: Group[] = []
@@ -405,8 +408,9 @@ function groupByWorkspace(
     }
     // The archived-only view lists archives and an active tag filter lists
     // matches, not the Workspace inventory, so an empty result contributes no
-    // group.
-    if ((archivedFilter === 'only' || tagged !== undefined) && members.length === 0) continue
+    // group unless the caller pins it (a selected Workspace tab).
+    if ((archivedFilter === 'only' || tagged !== undefined) && members.length === 0
+      && keepEmptyGroups?.has(workspace.workspaceId) !== true) continue
     groups.push(buildGroup(
       workspace.workspaceId, workspace.workspaceId, workspace.path,
       Date.parse(workspace.createdAt), workspace.title, members,
@@ -416,7 +420,7 @@ function groupByWorkspace(
     .map(id => list.byId[id])
     .filter((s): s is SessionSummary =>
       s !== undefined && !accounted.has(s.id) && sessionVisible(s, current, archived, archivedFilter, tagged))
-  if (stray.length > 0) {
+  if (stray.length > 0 || keepEmptyGroups?.has(UNGROUPED_KEY) === true) {
     groups.push(buildGroup(
       UNGROUPED_KEY,
       undefined,
@@ -490,7 +494,7 @@ function sessionNode(
  * @param workspaces - real Workspaces in Host group order with caller-projected Session order.
  * @param rowState - registry-global pin and archive sets plus the archived filter.
  * @param statuses - unified UI status by Session.
- * @param view - local expansion arrays.
+ * @param view - local expansion arrays and the group keys a filter may not drop.
  * @returns group sections in render order.
  */
 export function deriveGroups(
@@ -510,7 +514,7 @@ export function deriveGroups(
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
   for (const g of groupByWorkspace(
-    list, workspaces, archived, rowState.archivedFilter, tagged, view.ungroupedOrder,
+    list, workspaces, archived, rowState.archivedFilter, tagged, view.ungroupedOrder, view.keepEmptyGroups,
   )) {
     const expanded = expandedGroups.has(g.key)
     groups.push({

@@ -436,10 +436,13 @@ function SessionTree({
     const derived = deriveGroups(list, workspaces, rowState, statuses, {
       expandedGroups,
       ungroupedOrder: ungroupedSessionIds,
+      ...(tabSelection === undefined ? {} : { keepEmptyGroups: tabSelection }),
     })
+    // A selected tab keeps its section row even with no visible Sessions, so
+    // the Workspace's menu and New Session control stay reachable.
     return tabSelection === undefined
       ? derived
-      : derived.filter(group => tabSelection.has(group.key) && group.sessionCount > 0)
+      : derived.filter(group => tabSelection.has(group.key))
   }, [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, tabSelection])
   useEffect(() => {
     for (let key = revealGroup; key !== undefined; key = parents.get(key)) {
