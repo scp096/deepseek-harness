@@ -24,6 +24,7 @@ import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
 import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
+import { WorkspaceLabel } from '../WorkspaceLabel.tsx'
 import css from './Rows.module.css'
 
 /** Sidebar-owned layout values needed by row copies mounted outside the sidebar. */
@@ -201,6 +202,11 @@ function ProjectRow({
   const row = group
   // The ungrouped bucket has no workspace title: its label is dictionary copy.
   const label = row.workspaceId === undefined ? t('group.ungrouped') : row.label
+  // Same-titled Workspaces stay distinguishable in labels and action names;
+  // dialogs keep the title alone as their rename draft.
+  const disambiguated = row.pathSuffix === undefined || row.cwd === undefined
+    ? undefined
+    : `${label} ${row.pathSuffix}`
   const active = containsCurrentDescendant || (group.expanded && group.containsCurrent)
   // The row's gesture and its button share one opener id, so a menu for the
   // same Workspace opened elsewhere leaves this row unchanged.
@@ -237,13 +243,19 @@ function ProjectRow({
         <IconTriangleRightFillRegular className={clsx(css.arrow, row.expanded && css.arrowOpen)} />
       </span>
       <span className={css.projectText}>
-        <span className={css.title}>{label}</span>
+        {row.pathSuffix === undefined || row.cwd === undefined
+          ? <span className={css.title}>{label}</span>
+          : (
+            <span className={css.title}>
+              <WorkspaceLabel title={label} suffix={row.pathSuffix} />
+            </span>
+          )}
       </span>
       <span className={css.rowActions}>
         {workspaceMenuTarget !== undefined && (
           renderFactorySlot('contextMenu.button', {
             target: { kind: 'workspace', value: { ...workspaceMenuTarget, displayTitle: label } },
-            label: t('actions.workspace.aria', { name: label }),
+            label: t('actions.workspace.aria', { name: disambiguated ?? label }),
             size: 'row',
             opener: menuOpener,
           })
@@ -254,7 +266,7 @@ function ProjectRow({
               type="button"
               className={css.iconButton}
               aria-keyshortcuts={newShortcut?.aria}
-              aria-label={t('actions.newSession.aria', { name: label })}
+              aria-label={t('actions.newSession.aria', { name: disambiguated ?? label })}
               onClick={(e) => { e.stopPropagation(); create() }}
             >
               <IconNewChatOutlineRegular size={14} />

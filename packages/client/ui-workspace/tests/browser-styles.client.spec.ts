@@ -97,6 +97,7 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(tabs?.get('overflow-x')).toBeUndefined()
     expect(tabs?.get('overflow-y')).toBeUndefined()
     expect(declarations('.workspaceTabs::-webkit-scrollbar')).toBeUndefined()
+    expect(declarations('.workspaceTabDisambiguated')?.get('max-width')).toBe('100%')
   })
 
   it('keeps 2px between rows and 4px between workspace groups', () => {

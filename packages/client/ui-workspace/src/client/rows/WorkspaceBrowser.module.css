@@ -670,6 +670,11 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* Same-titled tabs need room for both their title and distinguishing suffix. */
+.workspaceTabDisambiguated {
+  max-width: 100%;
+}
+
 .workspaceTab:focus-visible {
   /* The horizontal scroller clips an outside ring; keep it inside the control. */
   outline-offset: -2px;

@@ -39,6 +39,7 @@ import {
   currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, orderByRecency, sessionSearchIndex, owningGroupKey,
   owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, UNGROUPED_KEY,
 } from '../tree.ts'
+import { distinguishingPathSuffixes } from '../path-suffix.ts'
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
 import { TagFilterBar } from './TagFilter.tsx'
 import { WorkspaceTabs, type WorkspaceTab } from './WorkspaceTabs.tsx'
@@ -1055,10 +1056,24 @@ export function WorkspaceBrowser({
     const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
     return list.ids.filter(id => list.byId[id] !== undefined && !accounted.has(id))
   }, [list, workspaces])
-  const workspaceTabs = useMemo<readonly WorkspaceTab[]>(() => [
-    ...workspaces.map(workspace => ({ key: workspace.workspaceId, label: workspace.title })),
-    ...(ungroupedMemberIds.length > 0 ? [{ key: UNGROUPED_KEY, label: ungroupedTabLabel }] : []),
-  ], [ungroupedMemberIds.length, ungroupedTabLabel, workspaces])
+  const workspaceTabs = useMemo<readonly WorkspaceTab[]>(() => {
+    const suffixes = distinguishingPathSuffixes(workspaces.map(workspace => ({
+      id: workspace.workspaceId,
+      title: workspace.title,
+      path: workspace.path,
+    })))
+    return [
+      ...workspaces.map((workspace) => {
+        const pathSuffix = suffixes.get(workspace.workspaceId)
+        return {
+          key: workspace.workspaceId,
+          label: workspace.title,
+          ...(pathSuffix === undefined ? {} : { pathSuffix }),
+        }
+      }),
+      ...(ungroupedMemberIds.length > 0 ? [{ key: UNGROUPED_KEY, label: ungroupedTabLabel }] : []),
+    ]
+  }, [ungroupedMemberIds.length, ungroupedTabLabel, workspaces])
   const availableTabKeys = useMemo(() => new Set(workspaceTabs.map(tab => tab.key)), [workspaceTabs])
   const selectedTabKeys = useMemo(() => {
     const picked = [...new Set(storedTabSelection.filter(key => availableTabKeys.has(key)))]

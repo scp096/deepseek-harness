@@ -3,13 +3,16 @@
  * Enter/Space) shows one Workspace; right click (or Shift-click and
  * Shift+Enter) toggles a tab in the visible set. At least one
  * tab stays selected. The strip wraps onto additional rows when needed, and
- * each clipped label shows its full title in a tooltip.
+ * each clipped label shows its full title and distinguishing path suffix in
+ * a tooltip.
  */
 import { useCallback, type KeyboardEvent, type MouseEvent } from 'react'
+import clsx from 'clsx'
 import {
   Button, IconFolderCloseRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceBrowserProps } from '../contract/slots.ts'
+import { WorkspaceLabel } from '../WorkspaceLabel.tsx'
 import css from './WorkspaceBrowser.module.css'
 
 /** One selectable Workspace tab, including the ungrouped bucket when it has Sessions. */
@@ -18,6 +21,8 @@ export interface WorkspaceTab {
   readonly key: string
   /** Display label; the Ungrouped label arrives localized. */
   readonly label: string
+  /** Distinguishing trailing path when another listed Workspace shares the label; absent for unique titles and Ungrouped. */
+  readonly pathSuffix?: string
 }
 
 /** One tab button: a plain click selects it and a modified click toggles it. */
@@ -42,12 +47,18 @@ function WorkspaceTabButton({ tab, active, onSelect, onToggle, t }: {
     onToggle(tab.key)
   }, [onToggle, tab.key])
   return (
-    <Tooltip label={tab.label} side="bottom" delayMs={500} onlyWhenClipped portal>
+    <Tooltip
+      label={tab.pathSuffix === undefined ? tab.label : `${tab.label} ${tab.pathSuffix}`}
+      side="bottom"
+      delayMs={500}
+      onlyWhenClipped
+      portal
+    >
       <Button
         variant="ghost"
         size="sm"
         icon={<IconFolderCloseRegular size={14} />}
-        className={css.workspaceTab}
+        className={clsx(css.workspaceTab, tab.pathSuffix !== undefined && css.workspaceTabDisambiguated)}
         data-workspace-tab={tab.key}
         aria-pressed={active}
         aria-description={t('tabs.hint')}
@@ -55,7 +66,11 @@ function WorkspaceTabButton({ tab, active, onSelect, onToggle, t }: {
         onContextMenu={toggle}
         onKeyDown={toggleWithKeyboard}
       >
-        <span className={css.workspaceTabLabel}>{tab.label}</span>
+        <span className={css.workspaceTabLabel}>
+          {tab.pathSuffix === undefined
+            ? tab.label
+            : <WorkspaceLabel title={tab.label} suffix={tab.pathSuffix} />}
+        </span>
       </Button>
     </Tooltip>
   )

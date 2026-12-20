@@ -295,6 +295,25 @@ describe('deriveGroups', () => {
     expect(groups[0]!.sessions.map(session => session.id)).toEqual([sid('older'), sid('newer')])
   })
 
+  it('gives same-titled Workspace groups their shortest distinguishing path suffix', () => {
+    const groups = deriveGroups(
+      list(summary('one', 2), summary('two', 1)),
+      [
+        { ...workspace('first', ['one'], 'Shared'), path: '/checkouts/first/Shared' },
+        { ...workspace('second', ['two'], 'Shared'), path: '/checkouts/second/Shared' },
+        workspace('alone', []),
+      ],
+      noRows,
+      noAttention,
+      view(),
+    )
+    expect(groups.map(group => [group.key, group.pathSuffix])).toEqual([
+      ['first', 'first/Shared'],
+      ['second', 'second/Shared'],
+      ['alone', undefined],
+    ])
+  })
+
   it('projects pending-interaction state into grouped and flat rows', () => {
     const awaiting = { ...summary('awaiting', 10), running: true }
     const sessions = list(awaiting)

@@ -22,6 +22,7 @@ import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/clie
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { DirectoryFlowOwnerProps, WorkspacePickerFactoryProps, WorkspacePickerProps } from './contract/slots.ts'
 import { distinguishingPathSuffixes } from './path-suffix.ts'
+import { WorkspaceLabel } from './WorkspaceLabel.tsx'
 import css from './WorkspacePicker.module.css'
 
 const ADD_WORKSPACE = '::add-workspace'
@@ -138,13 +139,7 @@ export function WorkspacePickFlow({
       // stays visible; the native tooltip carries the full path.
       label: suffix === undefined
         ? title
-        : (
-          <span className={css.disambiguated} title={path}>
-            <span className={css.title}>{title}</span>
-            {' '}
-            <span className={css.pathSuffix}>{suffix}</span>
-          </span>
-        ),
+        : <WorkspaceLabel title={title} suffix={suffix} hoverPath={path} />,
       icon: <IconFolderCloseRegular size={16} />,
       disabled: flowBusy,
     }))

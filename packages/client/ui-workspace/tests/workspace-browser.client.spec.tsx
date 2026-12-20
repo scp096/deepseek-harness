@@ -643,6 +643,35 @@ describe('WorkspaceBrowser', () => {
     expect(screen.getByText('beta-s')).toBeTruthy()
   })
 
+  it('distinguishes same-titled Workspace tabs and section rows by trailing path', () => {
+    const b = mount({
+      useSessions: hook(sessionState([summary('one-s', 2), summary('two-s', 1)])),
+      useWorkspaces: hook(workspaceState([
+        { ...workspace('one', ['one-s'], 'Shared'), path: '/checkouts/one/Shared' },
+        { ...workspace('two', ['two-s'], 'Shared'), path: '/checkouts/two/Shared' },
+        workspace('alone', [], 'Alone'),
+      ])),
+    })
+    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '工作区标签页' }))
+    const tab = (key: string): HTMLElement =>
+      b.view.container.querySelector(`[data-workspace-tab="${key}"]`) as HTMLElement
+    expect(tab('one').textContent).toBe('Shared one/Shared')
+    expect(tab('two').textContent).toBe('Shared two/Shared')
+    expect(tab('alone').textContent).toBe('Alone')
+    expect(screen.getAllByText('one/Shared')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: '工作区“Shared one/Shared”的操作' })).toBeTruthy()
+
+    fireEvent.click(tab('two'), { shiftKey: true })
+    expect(b.store.getSnapshot().tabSelection).toEqual(['one', 'two'])
+    expect(screen.getAllByText('two/Shared')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: '在“Shared two/Shared”中新建会话' })).toBeTruthy()
+    fireEvent.click(tab('two'))
+    expect(b.store.getSnapshot().tabSelection).toEqual(['two'])
+    expect(screen.getByText('two-s')).toBeTruthy()
+    expect(screen.queryByText('one-s')).toBeNull()
+  })
+
   it('keeps a selected empty Workspace section operable in tabs mode', () => {
     const startSession = vi.fn()
     const b = mount({

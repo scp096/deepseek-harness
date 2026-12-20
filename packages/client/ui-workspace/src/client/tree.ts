@@ -17,6 +17,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { distinguishingPathSuffixes } from './path-suffix.ts'
 
 /** Group key for Sessions outside every Workspace. */
 export const UNGROUPED_KEY = ''
@@ -97,6 +98,8 @@ export interface GroupNode {
   /** Workspace creation time (epoch ms); absent only for the ungrouped bucket. */
   createdAt: number | undefined
   label: string
+  /** Shortest trailing path that tells same-titled Workspaces apart; absent for unique titles and Ungrouped. */
+  pathSuffix?: string
   /** Total visible sessions in the group. */
   sessionCount: number
   expanded: boolean
@@ -512,17 +515,24 @@ export function deriveGroups(
   const currentGroup = current === undefined
     ? undefined
     : owningGroupKey(workspaces, current)
+  const pathSuffixes = distinguishingPathSuffixes(workspaces.map(workspace => ({
+    id: workspace.workspaceId,
+    title: workspace.title,
+    path: workspace.path,
+  })))
   const groups: GroupNode[] = []
   for (const g of groupByWorkspace(
     list, workspaces, archived, rowState.archivedFilter, tagged, view.ungroupedOrder, view.keepEmptyGroups,
   )) {
     const expanded = expandedGroups.has(g.key)
+    const pathSuffix = g.workspaceId === undefined ? undefined : pathSuffixes.get(g.workspaceId)
     groups.push({
       key: g.key,
       workspaceId: g.workspaceId,
       cwd: g.cwd,
       createdAt: g.createdAt,
       label: g.label,
+      ...(pathSuffix === undefined ? {} : { pathSuffix }),
       sessionCount: g.sessions.length,
       expanded,
       containsCurrent: g.key === currentGroup,
