@@ -576,7 +576,7 @@ describe('WorkspaceBrowser', () => {
     expect(screen.getByText('分组方式')).toBeTruthy() // the menu heading label
     expect(screen.getAllByRole('separator')).toHaveLength(2)
     expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
-      '按工作区', '按工作区树', '单列表', '手动排序', '最近更新', '隐藏已归档', '全部对话（显示已归档）', '仅显示已归档',
+      '按工作区', '工作区标签页', '按工作区树', '单列表', '手动排序', '最近更新', '隐藏已归档', '全部对话（显示已归档）', '仅显示已归档',
     ])
     expect(screen.getByRole('menuitem', { name: '按工作区' }).querySelector('svg')).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '手动排序' }).querySelector('svg')).toBeTruthy()
@@ -600,6 +600,178 @@ describe('WorkspaceBrowser', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
     expect(b.store.getSnapshot().groupBy).toBe('workspace')
+  })
+
+  it('switches to Workspace tabs, places the strip above the list, and shows only the clicked Workspace', () => {
+    const b = mount({
+      useSessions: hook(sessionState([summary('alpha-s', 2), summary('beta-s', 1)])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['alpha-s']), workspace('beta', ['beta-s'])])),
+    })
+    const pickTabs = () => {
+      fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '工作区标签页' }))
+    }
+    pickTabs()
+    expect(b.store.getSnapshot().groupBy).toBe('workspace-tabs')
+    const alphaTab = screen.getByRole('button', { name: 'alpha' })
+    const betaTab = screen.getByRole('button', { name: 'beta' })
+    expect(alphaTab.getAttribute('aria-pressed')).toBe('true')
+    expect(betaTab.getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByText('alpha-s')).toBeTruthy()
+    expect(screen.queryByText('beta-s')).toBeNull()
+    // The tab and the selected Workspace's standard section row both name it.
+    expect(screen.getAllByText('alpha')).toHaveLength(2)
+    const workspaceMenu = screen.getByRole('button', { name: '工作区“alpha”的操作' })
+    const workspaceRow = workspaceMenu.closest('[role="treeitem"]')!
+    expect(workspaceRow.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: '在“alpha”中新建会话' })).toBeTruthy()
+    fireEvent.click(workspaceRow)
+    expect(workspaceRow.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('alpha-s')).toBeNull()
+    fireEvent.click(workspaceRow)
+    expect(workspaceRow.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('alpha-s')).toBeTruthy()
+    const tabBar = alphaTab.closest('[role="group"]')!
+    const listArea = b.view.container.querySelector('[data-sidebar-list-area]')!
+    expect(tabBar.compareDocumentPosition(listArea) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(alphaTab.getAttribute('aria-description')).toBe('左键切换工作区；右键、Shift 点击或 Shift+Enter 可同时选中多个')
+
+    fireEvent.click(betaTab)
+    expect(b.store.getSnapshot().tabSelection).toEqual(['beta'])
+    expect(screen.getByRole('button', { name: 'beta' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByText('alpha-s')).toBeNull()
+    expect(screen.getByText('beta-s')).toBeTruthy()
+  })
+
+  it('selects the matching Workspace tab when a search result opens', () => {
+    const open = vi.fn()
+    const b = mount({
+      useSessions: hook(sessionState([
+        summary('target', 2, { displayTitle: 'Needle session' }),
+        summary('other', 1),
+      ])),
+      useWorkspaces: hook(workspaceState([
+        workspace('alpha', ['target']),
+        workspace('beta', ['other']),
+      ])),
+      open,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '工作区标签页' }))
+    fireEvent.click(screen.getByRole('button', { name: 'beta' }))
+    expect(b.store.getSnapshot().tabSelection).toEqual(['beta'])
+
+    fireEvent.change(screen.getByPlaceholderText('搜索会话名称'), {
+      target: { value: 'needle' },
+    })
+    fireEvent.click(screen.getByRole('treeitem'))
+
+    expect(open).toHaveBeenCalledWith(sid('target'))
+    expect(b.store.getSnapshot().tabSelection).toEqual(['alpha'])
+    expect(screen.getByRole('button', { name: 'alpha' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'beta' }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByText('Needle session')).toBeTruthy()
+  })
+
+  it('right-click and Shift toggle several Workspace tabs while keeping at least one selected', () => {
+    const b = mount({
+      useSessions: hook(sessionState([summary('alpha-s', 2), summary('beta-s', 1)])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['alpha-s']), workspace('beta', ['beta-s'])])),
+    })
+    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '工作区标签页' }))
+    const tab = (name: string) => screen.getByRole('button', { name })
+
+    // Right-clicking the only selected tab leaves it selected.
+    fireEvent.contextMenu(tab('alpha'))
+    expect(tab('alpha').getAttribute('aria-pressed')).toBe('true')
+    expect(b.store.getSnapshot().tabSelection).toEqual([])
+
+    // A second right-click adds the tab and shows both Workspace sections and their controls.
+    fireEvent.contextMenu(tab('beta'))
+    expect(b.store.getSnapshot().tabSelection).toEqual(['alpha', 'beta'])
+    expect(tab('alpha').getAttribute('aria-pressed')).toBe('true')
+    expect(tab('beta').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('alpha-s')).toBeTruthy()
+    expect(screen.getByText('beta-s')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '工作区“alpha”的操作' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '工作区“beta”的操作' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '在“alpha”中新建会话' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '在“beta”中新建会话' })).toBeTruthy()
+
+    // Right-clicking a member of a multi-tab set removes it.
+    fireEvent.contextMenu(tab('alpha'))
+    expect(b.store.getSnapshot().tabSelection).toEqual(['beta'])
+    expect(screen.queryByText('alpha-s')).toBeNull()
+    expect(screen.getByText('beta-s')).toBeTruthy()
+
+    // Shift-click and its keyboard equivalent toggle without clearing the rest.
+    fireEvent.click(tab('alpha'), { shiftKey: true })
+    expect(new Set(b.store.getSnapshot().tabSelection)).toEqual(new Set(['alpha', 'beta']))
+    fireEvent.keyDown(tab('beta'), { key: 'Enter', shiftKey: true })
+    expect(b.store.getSnapshot().tabSelection).toEqual(['alpha'])
+    fireEvent.keyDown(tab('beta'), { key: ' ', shiftKey: true })
+    expect(new Set(b.store.getSnapshot().tabSelection)).toEqual(new Set(['alpha', 'beta']))
+    // Unmodified and unrelated keys leave the selection to the button's click behavior.
+    fireEvent.keyDown(tab('beta'), { key: 'Enter' })
+    fireEvent.keyDown(tab('beta'), { key: 'Tab', shiftKey: true })
+    expect(new Set(b.store.getSnapshot().tabSelection)).toEqual(new Set(['alpha', 'beta']))
+
+    // A plain left click returns to one tab.
+    fireEvent.click(tab('alpha'))
+    expect(b.store.getSnapshot().tabSelection).toEqual(['alpha'])
+    expect(tab('beta').getAttribute('aria-pressed')).toBe('false')
+    // Right-clicking the only remaining tab cannot empty the selection.
+    fireEvent.contextMenu(tab('alpha'))
+    expect(b.store.getSnapshot().tabSelection).toEqual(['alpha'])
+  })
+
+  it('persists the selected Workspace tabs and keeps the current Session Workspace visible', async () => {
+    const sessions = sessionState([
+      summary('alpha-s', 2), summary('beta-s', 1), summary('loose-s', 0),
+    ])
+    const workspaces = workspaceState([
+      workspace('alpha', ['alpha-s']),
+      workspace('beta', ['beta-s']),
+    ])
+    const b = mount({
+      useSessions: hook(sessions),
+      useWorkspaces: hook(workspaces),
+    })
+    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '工作区标签页' }))
+
+    // Loose Sessions contribute the Ungrouped tab even without a Workspace.
+    expect(screen.getByRole('button', { name: '未分组' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '未分组' }))
+    expect(screen.getByText('loose-s')).toBeTruthy()
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'beta' }))
+    expect(new Set(b.store.getSnapshot().tabSelection)).toEqual(new Set(['', 'beta']))
+    b.view.unmount()
+    const persisted = JSON.parse(localStorage.getItem('dsh.workspace.view.v5') ?? '{}') as {
+      groupBy?: string
+      tabSelection?: string[]
+    }
+    expect(persisted.groupBy).toBe('workspace-tabs')
+    expect(persisted.tabSelection).toEqual(['', 'beta'])
+
+    const restored = mount({
+      useSessions: hook(sessionState([
+        summary('alpha-s', 2), summary('beta-s', 1), summary('loose-s', 0),
+      ], { main: sid('alpha-s') })),
+      useWorkspaces: hook(workspaceState([
+        workspace('alpha', ['alpha-s']),
+        workspace('beta', ['beta-s']),
+      ])),
+    })
+    expect(screen.getByRole('button', { name: '未分组' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'beta' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('loose-s')).toBeTruthy()
+    await waitFor(() => {
+      expect(restored.store.getSnapshot().tabSelection).toEqual(['', 'beta', 'alpha'])
+    })
+    expect(screen.getByRole('button', { name: 'alpha' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('alpha-s')).toBeTruthy()
   })
 
   it('picking 全部对话（显示已归档） keeps existing rows and reveals archived ones in place', () => {

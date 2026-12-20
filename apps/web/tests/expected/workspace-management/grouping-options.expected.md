@@ -1,6 +1,7 @@
 - menu:
   - text: Group by
   - menuitem "WorkSpace"
+  - menuitem "Workspace tabs"
   - menuitem "Workspace Tree"
   - menuitem "In one list"
   - separator

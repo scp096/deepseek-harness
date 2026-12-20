@@ -1,8 +1,8 @@
 /**
  * The workspace/session browsing region filling the sidebar shell's
  * `sidebar.workspaces` hole: section header (title + view options + add
- * workspace), search, the grouped tree or flat list, and the workspace
- * dialogs. Wide state renders the full browser; rail state renders the two
+ * workspace), search, the grouped tree, Workspace tabs, or flat list, and the
+ * workspace dialogs. Wide state renders the full browser; rail state renders the two
  * region icons (search / add workspace) as 36px controls on the shell's shared
  * rail entry path, each requesting expansion through the owner share. Adding
  * is the header button's one action, so it raises the directory flow with no
@@ -22,7 +22,7 @@ import { WorkspaceDialogs } from './WorkspaceDialogs.tsx'
 import {
   AnimatedRows, HoverCardGroup, IconArchiveCheckOutlineRegular, IconArchiveOffOutlineRegular, IconArchiveOutlineRegular,
   IconChevronsUpDownOutlineRegular, IconClockOutlineRegular, IconCloseFillRegular,
-  IconFlatListOutlineRegular, IconFolderCloseRegular, IconProjectAddOutlineRegular,
+  IconFlatListOutlineRegular, IconFolderCloseRegular, IconLayersOutlineRegular, IconProjectAddOutlineRegular,
   IconQueueOutlineRegular, IconSearchOutlineRegular, IconSlidersTwoOutlineRegular,
   IconWorkspaceTreeOutlineRegular, Menu, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -41,6 +41,7 @@ import {
 } from '../tree.ts'
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
 import { TagFilterBar } from './TagFilter.tsx'
+import { WorkspaceTabs, type WorkspaceTab } from './WorkspaceTabs.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
@@ -154,7 +155,7 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
   const [open, setOpen] = useState(false)
   const closeOptions = useCallback((): void => { setOpen(false) }, [])
   const selectOption = useCallback((id: string): void => {
-    if (id === 'workspace' || id === 'workspace-tree' || id === 'flat') onGroupPick(id)
+    if (id === 'workspace' || id === 'workspace-tabs' || id === 'workspace-tree' || id === 'flat') onGroupPick(id)
     else if (id === 'manual' || id === 'updated') onOrderPick(id)
     else if (id === 'hide-archived') onArchivedFilterPick('default')
     else if (id === 'show-archived') onArchivedFilterPick('show')
@@ -168,6 +169,7 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
       items={[
         { type: 'label' as const, id: 'group-by', text: t('groupBy.label') },
         { id: 'workspace', label: t('groupBy.workspace'), icon: <IconFolderCloseRegular /> },
+        { id: 'workspace-tabs', label: t('groupBy.workspaceTabs'), icon: <IconLayersOutlineRegular /> },
         { id: 'workspace-tree', label: t('groupBy.workspaceTree'), icon: <IconWorkspaceTreeOutlineRegular /> },
         { id: 'flat', label: t('groupBy.flat'), icon: <IconFlatListOutlineRegular /> },
         { type: 'separator' as const, id: 'order-by-separator' },
@@ -281,6 +283,8 @@ type SessionTreeProps = Pick<
   animationResetKey: string
   /** Nest Workspaces under their nearest registered ancestors. */
   nestWorkspaces: boolean
+  /** Selected tab keys: limit rendering to those Workspace groups and replace their headers with the tab strip. */
+  tabSelection?: ReadonlySet<string> | undefined
   /** Explicit persisted group expansion, including descendants in tree mode. */
   groupExpansion: Readonly<Record<string, boolean>>
   /** Persist one Workspace group's expansion. */
@@ -374,7 +378,7 @@ function SessionTree({
   onSessionRenameRequest,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
   insertWorkspaceBefore,
-  nestWorkspaces, groupExpansion, setGroupExpanded,
+  nestWorkspaces, tabSelection, groupExpansion, setGroupExpanded,
   setSessionOrder, home, t,
   revealSessionId, onSessionRevealed, shortcuts,
 }: SessionTreeProps) {
@@ -402,18 +406,19 @@ function SessionTree({
     ? undefined
     : owningGroupKey(workspaces, current)
   useEffect(() => {
-    if (current === undefined || currentGroup === undefined || Object.hasOwn(groupExpansion, currentGroup)) return
+    if (current === undefined || currentGroup === undefined
+      || Object.hasOwn(groupExpansion, currentGroup)) return
     setGroupExpanded(currentGroup, true)
-  }, [current, currentGroup, setGroupExpanded, groupExpansion])
+  }, [current, currentGroup, groupExpansion, setGroupExpanded])
   const parents = useMemo(() => {
-    if (!nestWorkspaces) return new Map<string, WorkspaceId | undefined>()
+    if (!nestWorkspaces || tabSelection !== undefined) return new Map<string, WorkspaceId | undefined>()
     const keysByPath = new Map(workspaces.map(workspace => [workspace.path, workspace.workspaceId]))
     const paths = [...keysByPath.keys()]
     return new Map<string, WorkspaceId | undefined>(workspaces.map((workspace) => {
       const path = owningParentFolder(workspace.path, paths)
       return [workspace.workspaceId, path === undefined ? undefined : keysByPath.get(path)]
     }))
-  }, [nestWorkspaces, workspaces])
+  }, [nestWorkspaces, tabSelection, workspaces])
   const currentAncestors = useMemo(() => {
     const keys = new Set<string>()
     for (let key = currentGroup === undefined ? undefined : parents.get(currentGroup); key !== undefined; key = parents.get(key)) {
@@ -422,17 +427,20 @@ function SessionTree({
     return keys
   }, [currentGroup, parents])
   const expandedGroups = useMemo(() => {
+    if (tabSelection !== undefined) return [...tabSelection].filter(key => groupExpansion[key] ?? true)
     const ancestorKeys = new Set<string | undefined>(parents.values())
     return [...workspaces.map(workspace => workspace.workspaceId), UNGROUPED_KEY]
       .filter(key => groupExpansion[key] ?? ancestorKeys.has(key))
-  }, [groupExpansion, parents, workspaces])
-  const groups = useMemo(
-    () => deriveGroups(list, workspaces, rowState, statuses, {
+  }, [groupExpansion, parents, tabSelection, workspaces])
+  const groups = useMemo(() => {
+    const derived = deriveGroups(list, workspaces, rowState, statuses, {
       expandedGroups,
       ungroupedOrder: ungroupedSessionIds,
-    }),
-    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds],
-  )
+    })
+    return tabSelection === undefined
+      ? derived
+      : derived.filter(group => tabSelection.has(group.key) && group.sessionCount > 0)
+  }, [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, tabSelection])
   useEffect(() => {
     for (let key = revealGroup; key !== undefined; key = parents.get(key)) {
       if (groupExpansion[key] === false || (key === revealGroup && groupExpansion[key] !== true)) {
@@ -1001,6 +1009,7 @@ export function WorkspaceBrowser({
   // The resolved name, not `t`, is the memo dependency: the bound seat keeps
   // its identity across a language switch.
   const defaultWorkspaceName = t('workspace.defaultName')
+  const ungroupedTabLabel = t('group.ungrouped')
   const workspaces = useMemo(
     () => storedWorkspaces.map(workspace => ({
       ...workspace,
@@ -1024,6 +1033,7 @@ export function WorkspaceBrowser({
   const tagFilter = useStore(s => s.tagFilter)
   const groupExpansion = useStore(s => s.groupExpansion)
   const sessionOrderByAccount = useStore(s => s.sessionOrderByAccount)
+  const storedTabSelection = useStore(s => s.tabSelection ?? [])
   // Archived sessions are not openable: the row stays visible under the
   // filter but a click explains instead of navigating.
   const guardedOpen = useCallback((sessionId: SessionId): void => {
@@ -1042,6 +1052,45 @@ export function WorkspaceBrowser({
     const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
     return list.ids.filter(id => list.byId[id] !== undefined && !accounted.has(id))
   }, [list, workspaces])
+  const workspaceTabs = useMemo<readonly WorkspaceTab[]>(() => [
+    ...workspaces.map(workspace => ({ key: workspace.workspaceId, label: workspace.title })),
+    ...(ungroupedMemberIds.length > 0 ? [{ key: UNGROUPED_KEY, label: ungroupedTabLabel }] : []),
+  ], [ungroupedMemberIds.length, ungroupedTabLabel, workspaces])
+  const availableTabKeys = useMemo(() => new Set(workspaceTabs.map(tab => tab.key)), [workspaceTabs])
+  const selectedTabKeys = useMemo(() => {
+    const picked = [...new Set(storedTabSelection.filter(key => availableTabKeys.has(key)))]
+    if (picked.length > 0) return picked
+    if (mainSessionId !== undefined) {
+      const currentKey = owningGroupKey(workspaces, mainSessionId)
+      if (availableTabKeys.has(currentKey)) return [currentKey]
+    }
+    return workspaceTabs[0] === undefined ? [] : [workspaceTabs[0].key]
+  }, [availableTabKeys, mainSessionId, storedTabSelection, workspaceTabs, workspaces])
+  const selectedTabSet = useMemo(() => new Set(selectedTabKeys), [selectedTabKeys])
+  const currentTabSync = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (groupBy !== 'workspace-tabs' || mainSessionId === undefined) {
+      currentTabSync.current = undefined
+      return
+    }
+    const syncKey = `${mainSessionId}\0${workspaceReady}`
+    if (currentTabSync.current === syncKey) return
+    currentTabSync.current = syncKey
+    const currentKey = owningGroupKey(workspaces, mainSessionId)
+    if (selectedTabSet.has(currentKey)) return
+    actions.setTabSelection([...selectedTabKeys, currentKey])
+  }, [
+    actions.setTabSelection, groupBy, mainSessionId, selectedTabKeys, selectedTabSet, workspaceReady, workspaces,
+  ])
+  const selectTab = (key: string): void => { actions.setTabSelection([key]) }
+  const toggleTab = (key: string): void => {
+    if (!selectedTabSet.has(key)) {
+      actions.setTabSelection([...selectedTabKeys, key])
+      return
+    }
+    if (selectedTabSet.size === 1) return
+    actions.setTabSelection(selectedTabKeys.filter(candidate => candidate !== key))
+  }
   const orderState = useMemo(
     () => ({ pinnedSessionIds, archivedSessionIds }),
     [archivedSessionIds, pinnedSessionIds],
@@ -1190,6 +1239,7 @@ export function WorkspaceBrowser({
       notifyArchivedNotOpenable()
       return
     }
+    if (groupBy === 'workspace-tabs') actions.setTabSelection([owningGroupKey(workspaces, sessionId)])
     setRevealSessionId(sessionId)
     setQuery('')
     changeSearchExpanded(false)
@@ -1440,6 +1490,16 @@ export function WorkspaceBrowser({
         </Tooltip>
       </div>}
 
+      {wide && groupBy === 'workspace-tabs' && normalizedQuery === '' && workspaceTabs.length > 0 && (
+        <WorkspaceTabs
+          tabs={workspaceTabs}
+          selected={selectedTabSet}
+          onSelect={selectTab}
+          onToggle={toggleTab}
+          t={t}
+        />
+      )}
+
       {/* Always-mounted seat keeps the region's flex slot while the list
           itself is wide-only. */}
       <div ref={wide ? bindScrollerRef : undefined} className={css.listArea} data-sidebar-list-area="">
@@ -1501,7 +1561,8 @@ export function WorkspaceBrowser({
                 ungroupedSessionIds={orderedUngroupedSessionIds}
                 workspaceReady={workspaceReady}
                 nestWorkspaces={groupBy === 'workspace-tree'}
-                animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}/${tagFilter ?? ''}`}
+                tabSelection={groupBy === 'workspace-tabs' ? selectedTabSet : undefined}
+                animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}/${tagFilter ?? ''}${groupBy === 'workspace-tabs' ? `/${selectedTabKeys.join(',')}` : ''}`}
                 groupExpansion={groupExpansion}
                 setGroupExpanded={actions.setGroupExpanded}
                 setSessionOrder={saveSessionOrder}

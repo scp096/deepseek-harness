@@ -648,6 +648,52 @@
   }
 }
 
+/* Workspace tabs: directly above the Session list, wrapping onto additional
+   rows when the sidebar cannot fit every tab in one row. */
+.workspaceTabsBar {
+  flex: none;
+  min-width: 0;
+  padding: 0 12px 6px;
+}
+
+.workspaceTabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.workspaceTab {
+  flex: none;
+  max-width: 180px;
+  padding: 0 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.workspaceTab:focus-visible {
+  /* The horizontal scroller clips an outside ring; keep it inside the control. */
+  outline-offset: -2px;
+}
+
+.workspaceTabLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaceTab[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-ghost-active-fill);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border);
+}
+
+@media (hover: hover) {
+  .workspaceTab[aria-pressed='true']:hover:not(:disabled) {
+    background: var(--dsw-alias-button-ghost-active-hover);
+  }
+}
+
 /* Tag filter: one dense row above the list. It never wraps, so many tags
    scroll sideways instead of taking height from the Session list. */
 .tagFilterBar {
