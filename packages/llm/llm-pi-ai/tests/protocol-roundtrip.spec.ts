@@ -227,4 +227,51 @@ describe('protocol history round trips', () => {
     expect(source.requests).toHaveLength(3)
     expect(target.requests).toHaveLength(1)
   })
+
+  it('restores top-level Chat Completions thinking_signature on the first replayed tool call', async () => {
+    vi.stubEnv('PROTOCOL_ROUNDTRIP_KEY', 'test-key')
+    const source = await mockServer([
+      {
+        events: [
+          JSON.stringify({ choices: [{ index: 0, delta: {
+            role: 'assistant', content: '',
+            thinking_signature: 'netease-signature',
+            tool_calls: [0, 1].map(index => ({
+              index, id: `call_${index}`, type: 'function',
+              function: { name: 'lookup', arguments: JSON.stringify({ key: index }) },
+            })),
+          }, finish_reason: null }] }),
+          JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 3, completion_tokens: 1 } }),
+          '[DONE]',
+        ],
+      },
+      { events: frames('openai-completions') },
+    ])
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, { providers: {
+      'route-a': {
+        api: 'openai-completions', baseURL: source.url, apiKeyEnv: 'PROTOCOL_ROUNDTRIP_KEY',
+        cacheRetention: 'none', models: [{ id: 'model' }],
+      },
+    } })
+    const history: Message[] = [createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Look up both values.' }] })]
+    const original = await assemble(ctx, { provider: 'route-a', model: 'model', messages: history, tools: [tool] })
+    expect(original.finish).toEqual({ kind: 'tool-calls' })
+    const calls = original.message.content.filter(block => block.type === 'tool-call')
+    expect(calls).toHaveLength(2)
+    expect((original.message.source as { replayState: { blocks: unknown[] } }).replayState.blocks).toEqual([
+      { type: 'tool-call', thoughtSignature: 'netease-signature' },
+      { type: 'tool-call' },
+    ])
+    history.push(original.message, ...calls.map(call => createToolResultMessage({
+      callId: call.id, content: [{ type: 'text', text: 'value' }], isError: false,
+    })))
+    expect((await assemble(ctx, { provider: 'route-a', model: 'model', messages: history, tools: [tool] })).finish).toEqual({ kind: 'stop' })
+    const replayedCalls = wireHistory(source.requests[1], 'openai-completions')
+      .flatMap(message => (message as { tool_calls?: unknown[] }).tool_calls ?? [])
+    expect(replayedCalls).toMatchObject([{ extra_content: { google: { thought_signature: 'netease-signature' } } }, {}])
+    expect(replayedCalls[1]).not.toHaveProperty('extra_content')
+  })
 })

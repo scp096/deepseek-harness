@@ -1,20 +1,41 @@
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
-index 433aa30..f79885f 100644
+index add29251fd..76de4c4084 100644
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
-@@ -387,6 +387,11 @@ export const stream = (model, context, options) => {
+@@ -143,6 +143,7 @@ export const stream = (model, context, options) => {
+             stream.push({ type: "start", partial: output });
+             let textBlock = null;
+             let thinkingBlock = null;
++            let pendingGeminiThoughtSignature = null;
+             let hasFinishReason = false;
+             const isOpenRouter = isOpenRouterModel(model);
+             // OpenRouter's native_finish_reason, only ever set for OpenRouter models, so the checks on it below
+@@ -324,6 +325,10 @@ export const stream = (model, context, options) => {
+                     // Use the first non-empty reasoning field to avoid duplication
+                     // (e.g., chutes.ai returns both reasoning_content and reasoning with same content)
+                     const deltaFields = choice.delta;
++                    const topLevelGeminiThoughtSignature = deltaFields.thinking_signature;
++                    if (typeof topLevelGeminiThoughtSignature === "string" && topLevelGeminiThoughtSignature.length > 0) {
++                        pendingGeminiThoughtSignature = topLevelGeminiThoughtSignature;
++                    }
+                     let foundReasoningField = null;
+                     for (const field of OPENAI_COMPLETIONS_REASONING_FIELDS) {
+                         const value = deltaFields[field];
+@@ -388,6 +393,13 @@ export const stream = (model, context, options) => {
                              if (!block.name && name) {
                                  block.name = name;
                              }
 +                            // Gemini OpenAI-compatible endpoints require this signature on replay.
-+                            const geminiThoughtSignature = toolCall.extra_content?.google?.thought_signature;
++                            const geminiThoughtSignature = toolCall.extra_content?.google?.thought_signature
++                                ?? pendingGeminiThoughtSignature;
 +                            if (typeof geminiThoughtSignature === "string" && geminiThoughtSignature.length > 0) {
 +                                block.thoughtSignature = geminiThoughtSignature;
 +                            }
++                            pendingGeminiThoughtSignature = null;
                              let delta = "";
                              const input = state.input;
                              if (toolCall.function?.arguments && input.kind === "json") {
-@@ -966,6 +971,9 @@ export function convertMessages(model, context, compat, options) {
+@@ -967,6 +979,9 @@ export function convertMessages(model, context, compat, options) {
                              },
                          };
                      }
@@ -24,7 +45,7 @@ index 433aa30..f79885f 100644
                      return {
                          id: tc.id,
                          type: "function",
-@@ -973,6 +981,7 @@ export function convertMessages(model, context, compat, options) {
+@@ -974,6 +989,7 @@ export function convertMessages(model, context, compat, options) {
                              name: tc.name,
                              arguments: JSON.stringify(tc.arguments),
                          },
